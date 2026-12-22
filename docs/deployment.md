@@ -8,21 +8,21 @@ Hosting (handoff T1): **Vercel** (Node runtime, region `bom1` Mumbai) and **mana
 
 1. Create the instance with automated backups and **point-in-time recovery (at least 7 days)**, encryption at rest, TLS required, and no public access other than from Vercel (allow-list or private networking).
 2. Create two roles, as `db/docker/init/01-app-role.sh` does locally:
-   - `nexora_owner` owns the schema and runs migrations (used only at deploy time).
-   - `nexora_app` is what the app connects as: read/write data, no DDL. Migration 0002 also stops it from changing journal history.
+   - `nexora_owner` owns the schema and runs migrations and grants (used only by the release workflow).
+   - `nexora_app` is what the app connects as: a plain `LOGIN` role with a password and no other attribute (not a member of any role, not `neon_superuser`). Create it with SQL, once. Its privileges come from `db/ops/app-grants.sql`, applied by the release workflow after every migration (see `docs/database.md`, "Application grants").
 3. Enable the extensions `pg_trgm` and `pgcrypto` (handoff §3).
 4. Use connection strings with `?sslmode=require`.
 
 **Vercel project**
 
-1. Import the Git repository. `vercel.json` sets the Mumbai region and the build command `npm run build:deploy`.
+1. Import the Git repository. `vercel.json` sets the region, the build command `npm run build` (**no migrations in the Vercel build**) and turns off Vercel's own Git deployment of `master`: Production is deployed only by the release workflow in section 2.
 2. Add **Production** environment variables (Project → Settings → Environment Variables). Values never go in Git or chat:
 
 | Variable | Value |
 | --- | --- |
 | `NODE_ENV` | `production` (Vercel sets it) |
-| `DATABASE_URL` | `nexora_app` connection string, `sslmode=require` |
-| `DATABASE_MIGRATION_URL` | `nexora_owner` connection string (Production only; used by the build to migrate) |
+| `APP_DATABASE_URL` | `nexora_app` pooled connection string, `sslmode=require`. **Required**: the app refuses to start without it and rejects owner/admin/superuser role names. The only database variable the app reads |
+| `DATABASE_MIGRATION_URL` | **Not a Vercel runtime variable.** The `nexora_owner` direct connection lives only in the GitHub `production` environment secrets (section 2) |
 | `DATABASE_POOL_MAX` | `5` (serverless functions each open a small pool) |
 | `OTP_PEPPER` | `npm run secret` (32+ characters; changing it invalidates pending codes only) |
 | `SESSION_COOKIE_NAME` | `nx_session` (sent as `__Host-nx_session` in production) |
@@ -37,10 +37,16 @@ Hosting (handoff T1): **Vercel** (Node runtime, region `bom1` Mumbai) and **mana
 
 ## 2. Every deploy
 
-1. Merge to the production branch. Vercel runs `npm run build:deploy`:
-   - `scripts/migrate-on-deploy.mjs` applies pending migrations with `DATABASE_MIGRATION_URL`, but only for a production deploy (`VERCEL_ENV=production`). If migrations fail, the build stops and the current version keeps serving.
-   - `next build` builds the app.
-2. Traffic switches to the new build only after a successful build.
+1. Merge to `master`. The GitHub Actions workflow `.github/workflows/release.yml` runs three jobs strictly in order; a failure stops everything after it, so new code never goes live ahead of its schema:
+   - `verify`: lint, typecheck, `db:check`, the full test suite (disposable PostgreSQL in Docker). No secrets.
+   - `migrate` (needs `verify`, environment `production`): `npm run db:migrate` applies pending migrations and then `db/ops/app-grants.sql` as `nexora_owner`; for the public demo only (`vars.DEMO_MODE` and `vars.DEMO_SEED` both `true`) `npm run db:seed` loads the idempotent sample shop.
+   - `deploy` (needs `migrate`, environment `production`): `vercel pull`, `vercel build --prod`, `vercel deploy --prebuilt --prod` with a pinned CLI version. It has no database credential.
+   Runs are serialised (`concurrency: production-release`, never cancelled mid-run). Releases run only from `master`.
+2. Traffic switches to the new deployment only after the whole chain succeeds. **Do not redeploy or promote from the Vercel dashboard or re-enable Vercel's Git deployment of `master`**: that would bypass the migration step (a rollback to an earlier deployment is fine, see section 6).
+
+**One-time GitHub setup** (repository owner; nothing in the repository changes these): create the environment `production` with required reviewers and a deployment branch rule limited to `master`; add its **environment secrets** `DATABASE_MIGRATION_URL` (direct/unpooled `nexora_owner`), `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; for the demo add repository variables `DEMO_MODE=true`, `DEMO_SEED=true`. Pin the workflow's action versions to commit SHAs when you adopt Dependabot or Renovate.
+
+**First rollout of the least-privilege runtime** is a separate, verified step and must happen **before** the release that contains this change reaches Production, because the app now fails closed without `APP_DATABASE_URL`: (1) take and verify a backup; (2) rehearse on a staging branch; (3) create `nexora_app` with SQL and run the grants; (4) set `APP_DATABASE_URL` (pooled `nexora_app`) in Vercel Production; (5) run the release. Existing owner variables stay in Vercel until that rollout is verified, then are removed (the integration's `DATABASE_URL*` variables are ignored by the app).
 3. Migrations are **forward-only and backward-compatible** (add columns/tables, widen checks); the previous build must keep working on the new schema for a few minutes. Never drop or rename a column in the same release that stops using it.
 4. Check `GET /api/health`: `200 {"status":"ok","database":"ok","migrations":"current"}`; `503` means the database is unreachable or migrations are behind.
 5. Smoke test on the live site with the owner: sign in (SMS code arrives), make a ₹1 test bill and cancel it, open Reports.
@@ -51,14 +57,14 @@ Rotate connections without changing the database, schema, or migration files:
 
 | Variable | Required credential | Use |
 | --- | --- | --- |
-| `DATABASE_URL` | Pooled login for `nexora_app` | Application runtime; data access only, no DDL. It needs database connect, schema usage, table read/write and sequence usage/select. `ledger_entries`, `stock_movements`, and `audit_log` remain append-only: the app role must not update, delete, or truncate them. |
-| `DATABASE_MIGRATION_URL` | Direct login for `nexora_owner` | Canonical production migration connection. This role owns the schema and runs Drizzle migrations, so it needs the DDL/ownership privileges those migrations require. Keep it out of runtime use. |
-| `DATABASE_URL_UNPOOLED` | Direct `nexora_owner` connection, if used | Fallback only: the deploy script copies it to `DATABASE_MIGRATION_URL` only when that variable is unset. Prefer setting `DATABASE_MIGRATION_URL` explicitly. |
+| `APP_DATABASE_URL` | Pooled login for `nexora_app` (Vercel Production) | Application runtime; exactly the grants in `db/ops/app-grants.sql`, no DDL, no sequence access. `ledger_entries`, `stock_movements`, and `audit_log` remain append-only: the app role cannot update, delete, or truncate them. |
+| `DATABASE_MIGRATION_URL` | Direct login for `nexora_owner` (GitHub `production` environment secret) | Migrations, grants and the demo seed. This role owns the schema. It is never read by the app and has no fallback. |
+| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | Integration-managed owner connections | Ignored by the app and the release workflow. Remove them from Vercel after the rollout is verified. |
 
 1. **Neon Console:** confirm the intended project, database and branch; confirm a recent backup/PITR; identify the credentials for both roles. Do not rotate the app and owner credentials as if they were interchangeable.
 2. Confirm Neon can keep old and replacement credentials valid simultaneously for the same role. If it can, issue replacements while retaining the old credentials. If it cannot, schedule a maintenance window: resetting a role password may invalidate the old password immediately, so there is no separate old-credential revocation step after verification. Do not assume a parallel-role replacement is equivalent; ownership and grants, including grants in future migrations, must be planned and tested first.
-3. **Vercel → Project → Settings → Environment Variables:** update Production `DATABASE_URL` with the pooled `nexora_app` credential and `DATABASE_MIGRATION_URL` with the direct `nexora_owner` credential. Keep `DATABASE_URL_UNPOOLED` only as a direct owner-role fallback; never point Preview at Production. Give Preview a separate non-production database or no database, and update Development separately when appropriate.
-4. With overlapping credentials, deploy after saving the new Production values. Confirm the build applied migrations successfully (a failed migration stops the build and leaves the current deployment serving), then check `/api/health` reports database OK and migrations current. Perform read-only smoke checks; do not create test financial records just to verify connectivity.
+3. **Vercel → Project → Settings → Environment Variables:** update Production `APP_DATABASE_URL` with the pooled `nexora_app` credential, and the GitHub `production` environment secret `DATABASE_MIGRATION_URL` with the direct `nexora_owner` credential; never point Preview at Production. Give Preview a separate non-production database or no database, and update Development separately when appropriate.
+4. With overlapping credentials, run the release workflow after saving the new values. Confirm the `migrate` job succeeded (a failed migration stops the workflow before `deploy` and leaves the current deployment serving), then check `/api/health` reports database OK and migrations current. Perform read-only smoke checks; do not create test financial records just to verify connectivity.
 5. Confirm the healthy deployment is using the new Neon connections. Only then revoke the old credentials in Neon Console. If verification fails, keep the old credentials active and restore the previous Vercel values before retrying. Without overlap, perform the credential replacement and Vercel update in the agreed maintenance window, then verify immediately; recovery requires issuing a working credential and updating Vercel, not relying on the invalidated password.
 6. Update any separately maintained Development connection only after Production is verified. Never place connection values in Git, logs, or chat.
 
@@ -111,4 +117,4 @@ where sl.qty_base <> coalesce(sm.t, 0);
 
 ## 7. Free public demo (sample data only)
 
-Vercel Hobby + Neon free Postgres. Set on the Vercel project (Production): `DEMO_MODE=true`, `SMS_PROVIDER=demo` (sign-in code shown on screen, allowed only with `DEMO_MODE`), `DEMO_SEED=true` (each deploy loads the idempotent sample shop after migrations), `OTP_PEPPER` (`npm run secret`). Add Neon from Vercel → Storage; it provides `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (used for migrations). Anyone who knows a sample staff number (owner `9000000001`) can sign in, so never put real data in the demo; a banner says so on every screen.
+Vercel Hobby + Neon free Postgres. Set on the Vercel project (Production): `DEMO_MODE=true`, `SMS_PROVIDER=demo` (sign-in code shown on screen, allowed only with `DEMO_MODE`), `OTP_PEPPER` (`npm run secret`), and `APP_DATABASE_URL` (the pooled `nexora_app` string). `DEMO_SEED=true` is now a GitHub repository variable (with `DEMO_MODE=true`): each release loads the idempotent sample shop in the `migrate` job, using `DATABASE_MIGRATION_URL`, never inside the Vercel build. Neon from Vercel → Storage provides `DATABASE_URL` / `DATABASE_URL_UNPOOLED` as the **owner** role; the app ignores them, so create `nexora_app` yourself and set `APP_DATABASE_URL`. Anyone who knows a sample staff number (owner `9000000001`) can sign in, so never put real data in the demo; a banner says so on every screen.

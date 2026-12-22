@@ -14,7 +14,7 @@ export type TestDatabase = {
 
 /**
  * Gives the calling test file its own database cloned from the migrated template, and points the
- * app (DATABASE_URL) at it as the restricted nexora_app role. Dropped after the file finishes.
+ * app (APP_DATABASE_URL) at it as the restricted nexora_app role. Dropped after the file finishes.
  */
 export function setupTestDatabase(): TestDatabase {
   const handle = {} as TestDatabase;
@@ -27,7 +27,7 @@ export function setupTestDatabase(): TestDatabase {
     await admin.query(`CREATE DATABASE ${handle.name} TEMPLATE nexora_template`);
     await admin.end();
 
-    process.env.DATABASE_URL = url("nexora_app", pg.appPassword, handle.name);
+    process.env.APP_DATABASE_URL = url("nexora_app", pg.appPassword, handle.name);
     process.env.DATABASE_POOL_MAX = "10";
     handle.ownerPool = new Pool({ connectionString: url("nexora_owner", pg.ownerPassword, handle.name), max: 4 });
     handle.owner = drizzle(handle.ownerPool, { schema });

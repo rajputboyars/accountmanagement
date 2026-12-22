@@ -47,9 +47,9 @@ describe("environment validation", () => {
     await expect(new Msg91OtpSender(config, reply(401, {})).send({ phone: "9876543210", code: "1" })).rejects.toThrow(/couldn't be sent/);
   });
 
-  it("validates the database URL", () => {
-    expect(() => getDbEnv({ NODE_ENV: "test" })).toThrow(/DATABASE_URL/);
-    expect(() => getDbEnv({ NODE_ENV: "test", DATABASE_URL: "mysql://x" })).toThrow(/postgres/);
+  it("validates the application database URL", () => {
+    expect(() => getDbEnv({ NODE_ENV: "test" })).toThrow(/APP_DATABASE_URL/);
+    expect(() => getDbEnv({ NODE_ENV: "test", APP_DATABASE_URL: "mysql://x" })).toThrow(/postgres/);
   });
 });
 

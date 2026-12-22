@@ -1,0 +1,102 @@
+# Production release: verify -> migrate -> deploy, strictly in that order.
+#
+# Vercel's own Git deployment of `master` is switched OFF in vercel.json (git.deploymentEnabled),
+# and the Vercel build no longer runs migrations. The only path to a Production deployment is the
+# `deploy` job below, which `needs: migrate`, which `needs: verify`. A failed job stops the chain,
+# so code never goes live ahead of its schema. Runs are serialised (one at a time, never cancelled
+# mid-flight) so two pushes cannot migrate or deploy concurrently.
+#
+# One-time setup (repository owner; this file changes none of it):
+#   Environment "production" with required reviewers, restricted to the master branch, holding the
+#   environment secrets DATABASE_MIGRATION_URL (schema-owner, DIRECT/unpooled connection),
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID. Optional repository variables for the public
+#   demo: DEMO_MODE=true and DEMO_SEED=true. See docs/deployment.md.
+name: release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+env:
+  VERCEL_CLI_VERSION: "69.7.0"
+
+jobs:
+  verify:
+    name: Lint, types and tests
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run db:check
+      # Integration tests start disposable PostgreSQL containers (Docker is available on ubuntu-latest).
+      - run: npm test
+
+  migrate:
+    name: Migrate database, apply grants, seed demo
+    needs: verify
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # drizzle-kit migrate, then db/ops/app-grants.sql. Both read only DATABASE_MIGRATION_URL.
+      - name: Migrate and apply grants
+        run: npm run db:migrate
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+      # Public demo only: load the idempotent sample shop. Skipped unless both variables are set.
+      - name: Load demo sample shop
+        if: vars.DEMO_MODE == 'true' && vars.DEMO_SEED == 'true'
+        run: npm run db:seed
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          DEMO_MODE: "true"
+          DEMO_SEED: "true"
+
+  deploy:
+    name: Deploy to Vercel (after migration)
+    needs: migrate
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} build --prod --token="$VERCEL_TOKEN"
+      - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --token="$VERCEL_TOKEN"

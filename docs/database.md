@@ -11,16 +11,30 @@ npm run db:migrate            # applies db/migrations in order
 npm run db:seed               # fictional sample shop (set SEED_ALLOW=true first); safe to repeat
 ```
 
-`db:up` needs Docker Desktop running. The container's first start runs `db/docker/init/01-app-role.sh`, which creates the two roles below.
+`db:up` needs Docker Desktop running. The container's first start runs `db/docker/init/01-app-role.sh`, which creates the two roles below. After the first `db:up`, run `npm run db:migrate`: it applies the migrations and then the explicit grants file (see "Application grants").
 
 ## Roles
 
 | Role | Used by | Can |
 | --- | --- | --- |
-| `nexora_owner` | `drizzle-kit migrate`, `db:seed` (via `DATABASE_MIGRATION_URL`) | Owns the schema; runs DDL |
-| `nexora_app` | The Next.js app (via `DATABASE_URL`) | SELECT/INSERT/UPDATE/DELETE on data. **No DDL. No UPDATE, DELETE or TRUNCATE on `ledger_entries`, `stock_movements`, `audit_log`.** |
+| `nexora_owner` | `drizzle-kit migrate`, `db:grants`, `db:seed`, and the release workflow (via `DATABASE_MIGRATION_URL`) | Owns the schema; runs DDL. Never used by the running app |
+| `nexora_app` | The Next.js app, only via `APP_DATABASE_URL` | Exactly the per-table privileges in `db/ops/app-grants.sql`. **No DDL, no TRUNCATE, no TRIGGER, no sequence access, no role membership, owns nothing.** |
+
+The app refuses to start without `APP_DATABASE_URL`, refuses an owner/admin/superuser role name, and ignores `DATABASE_URL` entirely (`src/server/env.ts`). `drizzle.config.ts`, the seed and `scripts/apply-app-grants.mjs` read only `DATABASE_MIGRATION_URL` and also have no fallback.
 
 The journals are also protected by triggers, so even the owner role cannot change history: `UPDATE`, `DELETE` and `TRUNCATE` raise "… is append-only".
+
+## Application grants
+
+`db/ops/app-grants.sql` is the single source of truth for what `nexora_app` may do. It is idempotent: it first revokes everything `nexora_app` holds, then grants exactly the list, and it only ever names `nexora_app`. `npm run db:migrate` runs it after the migrations; `npm run db:grants` runs it alone. Rules:
+
+- **Insert-only** (`SELECT, INSERT`): journals, audit, and immutable documents (for example `ledger_entries`, `stock_movements`, `audit_log`, `journals`, `journal_lines`). Append-only triggers additionally reject changes from any role.
+- **`delivery_challan_lines`**: `SELECT, INSERT` plus `UPDATE (id)` only. Billing runs `select … for update of l`, and PostgreSQL requires UPDATE on at least one column for any `FOR UPDATE`/`FOR SHARE`. Real updates are still rejected by the trigger.
+- **Read/write** (`SELECT, INSERT, UPDATE`): everything else the code updates. The six `ON CONFLICT DO UPDATE` tables (`party_balances`, `stock_levels`, `notification_preferences`, `user_guidance`, `stock_reservations`, `number_series`) need all three together.
+- **`DELETE`**: only `stock_reservations` and `stock_levels`.
+- **Never granted**: sequences (identity columns need none), `TRUNCATE`, `TRIGGER`, `REFERENCES`, `CREATE`, the unused tables `devices` and `number_blocks`, and anything on the `drizzle` schema except `SELECT` on `__drizzle_migrations` for `/api/health`.
+- There are **no default privileges**. A table added by a migration is closed to the app until it is added to `db/ops/app-grants.sql` **and** to `tests/db/app-grants-inventory.ts`; `tests/db/app-privileges.test.ts` fails until both agree. Tests build their database the same way (migrate, create role, apply the grants file), so a missing grant fails in tests, never first in production.
+- The grants file does not create the role, change ownership, add memberships or run `ALTER ROLE` (a non-superuser owner such as Neon's is refused even for a no-op). The role is created once, out of band, as a plain `LOGIN` role with a password and no other attribute; `apply-app-grants.mjs` refuses to run if it has any privileged attribute or any membership.
 
 ## Commands
 
@@ -29,8 +43,9 @@ The journals are also protected by triggers, so even the owner role cannot chang
 | `npm run db:generate` | Generates a new SQL migration from changes in `src/modules/*/schema.ts` |
 | `npx drizzle-kit generate --custom --name=<name>` | Empty migration for hand-written SQL (triggers, views, grants) |
 | `npm run db:check` | Checks the migration history is consistent |
-| `npm run db:migrate` | Applies pending migrations to the database in `DATABASE_MIGRATION_URL` |
-| `npm run db:seed` | Loads the sample shop (development only) |
+| `npm run db:migrate` | Applies pending migrations to the database in `DATABASE_MIGRATION_URL`, then applies and verifies `db/ops/app-grants.sql` |
+| `npm run db:grants` | Applies and verifies the app grants alone (idempotent) |
+| `npm run db:seed` | Loads the sample shop (development, or the public demo from the release workflow); needs `DATABASE_MIGRATION_URL` |
 | `npm run db:studio` | Opens Drizzle Studio to browse local data |
 | `npm run typecheck` | TypeScript check, including schema files and the seed |
 

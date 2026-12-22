@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -69,6 +68,8 @@ describe("migration deployment rehearsal", () => {
     );
 
     await migrate(drizzle(upgradeOwnerPool), { migrationsFolder: "db/migrations" });
+    // Same as a release: the owner applies the explicit least-privilege grants after migrating.
+    await upgradeOwnerPool.query(readFileSync("db/ops/app-grants.sql", "utf8"));
 
     const history = await upgradeOwnerPool.query<{ count: string }>("SELECT count(*) FROM drizzle.__drizzle_migrations");
     expect(history.rows[0]?.count).toBe("34");
@@ -165,16 +166,5 @@ describe("migration deployment rehearsal", () => {
       await pool.end();
       await container.stop();
     }
-  });
-
-  it("skips deployment migrations for Preview unless explicitly enabled", () => {
-    const result = spawnSync(process.execPath, ["scripts/migrate-on-deploy.mjs"], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      env: { NODE_ENV: "test", PATH: process.env.PATH, VERCEL_ENV: "preview" },
-    });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("[deploy] Not a production deploy: skipping migrations.");
-    expect(result.stdout).not.toContain("Applying migrations");
   });
 });
