@@ -44,7 +44,22 @@ Hosting (handoff T1): **Vercel** (Node runtime, region `bom1` Mumbai) and **mana
    Runs are serialised (`concurrency: production-release`, never cancelled mid-run). Releases run only from `master`.
 2. Traffic switches to the new deployment only after the whole chain succeeds. **Do not redeploy or promote from the Vercel dashboard or re-enable Vercel's Git deployment of `master`**: that would bypass the migration step (a rollback to an earlier deployment is fine, see section 6).
 
-**One-time GitHub setup** (repository owner; nothing in the repository changes these): create the environment `production` with required reviewers and a deployment branch rule limited to `master`; add its **environment secrets** `DATABASE_MIGRATION_URL` (direct/unpooled `nexora_owner`), `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`; for the demo add repository variables `DEMO_MODE=true`, `DEMO_SEED=true`. Pin the workflow's action versions to commit SHAs when you adopt Dependabot or Renovate.
+**One-time GitHub setup** (repository owner; nothing in the repository changes these, and the workflow cannot be run until all of it exists):
+
+| Where | Name | Value / purpose |
+| --- | --- | --- |
+| Environment `production` (Settings → Environments) | protection | Required reviewers; deployment branches limited to `master`. The `migrate` and `deploy` jobs both use this environment |
+| Environment secret | `DATABASE_MIGRATION_URL` | Direct (unpooled) `nexora_owner` connection. Read only by the `migrate` job. Never set it in Vercel or anywhere else |
+| Environment secret | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Used only by the `deploy` job to pull, build and deploy |
+| Repository variable | `DEMO_MODE=true`, `DEMO_SEED=true` | Public demo only: loads the sample shop in the `migrate` job. Leave unset for a real shop (the seed step is then skipped) |
+| Repository variable | `PRODUCTION_URL` | Optional, for example `https://your-domain`. Enables the post-deploy `/api/health` check |
+| Branch protection / ruleset on `master` | recommended | Require a pull request and passing checks; the workflow runs on every push to `master` |
+
+Actions in the workflow are pinned to full commit SHAs with a version comment; update them deliberately (Dependabot or Renovate can propose the new SHA). The pinned Vercel CLI (`69.7.0`, needs Node 22 or newer) was checked against the npm registry only; it has not been run by a real release.
+
+**What blocks a release.** Each job `needs` the previous one, so a failure at any step stops everything after it and nothing is deployed: `verify` (lint, typecheck, `db:check`, tests) → `migrate` (migrations, then grants and their post-condition checks, then the optional demo seed, all in one job: a failure in any of them fails the job) → `deploy` → `smoke` (informational; the deployment is already live, so a failed health check only turns the run red). The `deploy` job holds no database credential. One caveat: `vercel pull` downloads the Production environment variables of the Vercel project to the runner, so the integration-managed `DATABASE_URL*` owner variables are visible to that job for as long as they remain in Vercel. Removing them after the verified rollout closes this.
+
+**Vercel's Git deployment of `master` is switched off in `vercel.json`, so this workflow is the only automatic Production path.** Merge the change only after the GitHub setup above is complete and one rehearsal has proved the pipeline; if you merge earlier, Production simply stops receiving new deployments (the current deployment keeps serving, nothing breaks). To restore the old behaviour, revert `vercel.json` (and re-add migrations to a build step).
 
 **First rollout of the least-privilege runtime** is a separate, verified step and must happen **before** the release that contains this change reaches Production, because the app now fails closed without `APP_DATABASE_URL`: (1) take and verify a backup; (2) rehearse on a staging branch; (3) create `nexora_app` with SQL and run the grants; (4) set `APP_DATABASE_URL` (pooled `nexora_app`) in Vercel Production; (5) run the release. Existing owner variables stay in Vercel until that rollout is verified, then are removed (the integration's `DATABASE_URL*` variables are ignored by the app).
 3. Migrations are **forward-only and backward-compatible** (add columns/tables, widen checks); the previous build must keep working on the new schema for a few minutes. Never drop or rename a column in the same release that stops using it.
@@ -100,6 +115,18 @@ where sl.qty_base <> coalesce(sm.t, 0);
 3. Compare a few bills, customer balances and stock figures with the live app, then delete the scratch database.
 
 ## 5. Rollback
+
+### Rollback and promotion rules
+
+The workflow is the only thing that migrates the database, so anything that puts a different build live outside it must be safe on its own:
+
+- **Never use a manual Vercel redeploy, a "Promote to Production" of a Preview, or a rebuild from the dashboard to ship new code.** They skip `migrate`: the code can go live against a schema that lacks its migration. Ship by merging to `master`.
+- **Instant Rollback to an earlier Production deployment is allowed only when that build works on the current schema and with the current runtime variables.** Migrations are forward-only and backward-compatible for one release (add before you use; never drop or rename in the same release), so the previous build normally works. Check that the target deployment is not older than the least-privilege release: older builds read `DATABASE_URL` (the owner role) instead of `APP_DATABASE_URL`, so after the owner variables are removed from Vercel they would fail to connect (the failure is closed, not insecure). Roll back only to deployments from the same or a later release.
+- **A rollback never undoes a migration.** If the new schema is the problem, ship a new forward migration through the workflow.
+- **After an Instant Rollback, Vercel pauses automatic assignment of new Production deployments to the domain** (check the dashboard and re-enable it or promote deliberately after the next release; not exercised here).
+- **A failed release leaves the previous deployment serving.** If `migrate` fails nothing is deployed; if a migration is half-applied the next run re-applies the remaining ones (each migration runs in its own transaction), and the app keeps running on the old build against an additive schema. If `deploy` fails after `migrate` succeeded, the schema is ahead of the code, which is safe by the backward-compatibility rule; fix and re-run the workflow.
+- **The app fails closed without `APP_DATABASE_URL`**, so a deployment missing it returns errors instead of connecting as the owner. The `smoke` job (when `PRODUCTION_URL` is set) reports this.
+
 
 - **Bad app release, schema unchanged or additive:** in Vercel, Deployments → previous production deployment → **Instant Rollback**. Safe because migrations are backward-compatible.
 - **A migration broke something:** do not edit or reverse the migration. Ship a new forward migration that fixes it, or roll the app back if the old build still works on the new schema.

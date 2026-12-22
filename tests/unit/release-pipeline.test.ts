@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
  * no second path to Production. These read the files as text (no YAML dependency).
  */
 const workflow = readFileSync(".github/workflows/release.yml", "utf8").replace(/\r\n/g, "\n"); // checkouts may use CRLF
+// Full-line comments are explanations, not configuration: strip them before inspecting jobs.
+const workflowCode = workflow.replace(/^\s*#.*\n/gm, "");
 const jobBlock = (name: string) => {
-  const match = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z]+:\\n|(?![\\s\\S]))`, "m").exec(workflow);
+  const match = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z]+:\\n|(?![\\s\\S]))`, "m").exec(workflowCode);
   if (!match) throw new Error(`job ${name} not found`);
   return match[1]!;
 };
@@ -68,6 +70,55 @@ describe("release pipeline", () => {
     const deploy = jobBlock("deploy");
     expect(deploy).toContain("deploy --prebuilt --prod");
     expect(workflow).toMatch(/VERCEL_CLI_VERSION: "\d+\.\d+\.\d+"/);
-    expect(deploy).toContain("actions/checkout@v4");
+    expect(deploy).toMatch(/actions\/checkout@[0-9a-f]{40} # v4\.\d+\.\d+/);
+  });
+
+  it("pins every action to a full commit SHA with a readable version comment", () => {
+    const uses = [...workflow.matchAll(/^\s+- uses: (\S+)(.*)$/gm)];
+    expect(uses.length).toBeGreaterThan(0);
+    for (const match of uses) {
+      expect(match[1], match[0]).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      expect(match[2], match[0]).toMatch(/^ # v\d+\.\d+\.\d+$/);
+    }
+  });
+
+  it("gives the deploy and smoke jobs no database credential of any kind", () => {
+    for (const job of ["deploy", "smoke"]) {
+      expect(jobBlock(job), job).not.toMatch(/DATABASE|POSTGRES|PG(HOST|USER|PASSWORD)|APP_DATABASE_URL/);
+    }
+    // The Vercel token set is the only secret set the deploy job receives.
+    expect([...jobBlock("deploy").matchAll(/secrets\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_TOKEN"]);
+    expect([...jobBlock("migrate").matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual(["DATABASE_MIGRATION_URL", "DATABASE_MIGRATION_URL"]);
+  });
+
+  it("blocks deployment on any migrate-job failure: grants and seed are steps of the same job as the migration", () => {
+    const migrate = jobBlock("migrate");
+    const steps = [...migrate.matchAll(/^\s+(?:- name: (.+)|run: (npm run \S+))$/gm)].map((m) => m[2] ?? m[1]);
+    expect(steps.indexOf("npm run db:migrate")).toBeGreaterThanOrEqual(0);
+    expect(steps.indexOf("npm run db:seed")).toBeGreaterThan(steps.indexOf("npm run db:migrate"));
+    // No step may swallow a failure.
+    expect(migrate).not.toMatch(/continue-on-error|\|\| true/);
+    expect(jobBlock("deploy")).not.toMatch(/continue-on-error/);
+    expect(workflow).not.toMatch(/continue-on-error: true/);
+  });
+
+  it("uses a pinned Vercel CLI that supports the Node version of the deploy job", () => {
+    expect(workflow).toMatch(/VERCEL_CLI_VERSION: "69\.7\.0"/);
+    expect(jobBlock("deploy")).toMatch(/node-version: 22/);
+    expect(jobBlock("deploy")).not.toMatch(/vercel@latest/);
+  });
+
+  it("only runs the post-deploy health check after a successful deploy, and never stands in for gating", () => {
+    const smoke = jobBlock("smoke");
+    expect(smoke).toMatch(/^\s+needs: deploy$/m);
+    expect(jobBlock("deploy")).not.toMatch(/needs: smoke/);
+  });
+
+  it("documents the one-time GitHub setup and the rollback rules", () => {
+    const deployment = readFileSync("docs/deployment.md", "utf8").replace(/\r\n/g, "\n");
+    for (const phrase of ["DATABASE_MIGRATION_URL", "VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "PRODUCTION_URL", "Instant Rollback", "APP_DATABASE_URL"]) {
+      expect(deployment, phrase).toContain(phrase);
+    }
+    expect(deployment).toMatch(/Rollback and promotion rules/);
   });
 });

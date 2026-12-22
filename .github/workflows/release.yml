@@ -10,7 +10,8 @@
 #   Environment "production" with required reviewers, restricted to the master branch, holding the
 #   environment secrets DATABASE_MIGRATION_URL (schema-owner, DIRECT/unpooled connection),
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID. Optional repository variables for the public
-#   demo: DEMO_MODE=true and DEMO_SEED=true. See docs/deployment.md.
+#   demo: DEMO_MODE=true and DEMO_SEED=true, and PRODUCTION_URL for the post-deploy health check.
+#   See docs/deployment.md (section 2) for the exact setup and the rollback rules.
 name: release
 
 on:
@@ -35,10 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -57,10 +58,10 @@ jobs:
     timeout-minutes: 20
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -91,12 +92,34 @@ jobs:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22 # vercel@69.7.0 requires node >= 22 (checked with npm view)
       - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=production --token="$VERCEL_TOKEN"
       - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} build --prod --token="$VERCEL_TOKEN"
       - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+  # Informational only: the deployment is already live when this runs, so a failure here cannot undo
+  # it. It turns a broken release (for example a runtime that fails closed because APP_DATABASE_URL is
+  # missing) into a red run. Fix forward, or Instant Rollback (docs/deployment.md, section 5).
+  smoke:
+    name: Health check after deploy
+    needs: deploy
+    if: github.ref == 'refs/heads/master' && vars.PRODUCTION_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /api/health
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            body=$(curl -fsS --max-time 20 "$PRODUCTION_URL/api/health" || true)
+            case "$body" in *'"status":"ok"'*) echo "health ok"; exit 0;; esac
+            sleep 15
+          done
+          echo "Health check did not report ok" >&2
+          exit 1

@@ -166,5 +166,6 @@ describe("migration deployment rehearsal", () => {
       await pool.end();
       await container.stop();
     }
-  });
+    // This test starts its own container; under a loaded full run that alone can exceed the 30 s default.
+  }, 120_000);
 });
