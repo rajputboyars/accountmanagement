@@ -15,7 +15,8 @@ export {
   type SignInFailure,
 } from "./otp";
 export { ConsoleOtpSender, getOtpSender, maskPhone, type OtpSender } from "./otp-provider";
-export { hashPin, isOwnerPinSet, PIN_LOCKOUT_SECONDS, PIN_MAX_FAILURES, setOwnerPin, validatePinStrength, verifyOwnerPin } from "./pin";
+export { hashPin, isOwnerPinSet, PIN_LOCKOUT_SECONDS, PIN_MAX_FAILURES, readOwnerPin, requireOwnerPinIfSet, setOwnerPin, validatePinStrength, verifyOwnerPin } from "./pin";
+export { listMySessions, revokeMySession, revokeOtherSessions, type ActiveSession } from "./session-admin";
 export { createSession, revokeAllSessionsForUser, SESSION_TTL_SECONDS, validateSessionToken, type SessionContext } from "./sessions";
 export { addStaffMember, getStaffMember, listStaff, loadUserNames, revokeStaffAccess, setStaffActive, updateStaffRole, type StaffMember } from "./staff";
 export {

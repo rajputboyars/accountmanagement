@@ -32,9 +32,9 @@ let pooled = false;
 
 function createPool(): Pool {
   const env = getDbEnv();
-  pooled = usesTransactionPooler(env.DATABASE_URL);
+  pooled = usesTransactionPooler(env.APP_DATABASE_URL);
   const pool = new Pool({
-    connectionString: env.DATABASE_URL,
+    connectionString: env.APP_DATABASE_URL,
     max: env.DATABASE_POOL_MAX,
     application_name: "nexora",
     ...(pooled ? {} : { options: "-c lock_timeout=3000 -c statement_timeout=10000 -c idle_in_transaction_session_timeout=30000" }),

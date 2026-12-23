@@ -95,7 +95,7 @@ export async function paySupplierAction(_previous: FormResult, formData: FormDat
 export async function reversalAction(_previous: FormResult, formData: FormData): Promise<FormResult> {
   const kind = text(formData, "kind");
   const targetId = text(formData, "targetId");
-  const input = { reason: text(formData, "reason") };
+  const input = { reason: text(formData, "reason"), ownerPin: text(formData, "ownerPin") };
   try {
     const session = await requireSession();
     if (kind === "receipt") await cancelGoodsReceipt(session, targetId, input);

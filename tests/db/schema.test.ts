@@ -14,7 +14,7 @@ async function expectDbError(promise: Promise<unknown>, pattern: RegExp) {
 
 /** Runs SQL as the restricted application role (the role the app uses in production). */
 async function asApp(text: string): Promise<{ ok: boolean; message?: string }> {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  const pool = new Pool({ connectionString: process.env.APP_DATABASE_URL, max: 1 });
   try {
     await pool.query(text);
     return { ok: true };

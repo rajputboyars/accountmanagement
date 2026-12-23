@@ -18,7 +18,9 @@ let admin: Pool | undefined;
 
 afterAll(async () => {
   for (const pool of pools) await pool.end().catch(() => undefined);
-  for (const name of names) await admin?.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
+  // The per-test database is not dropped: the whole container is discarded after the run, and a forced drop kills a
+  // backend that is still closing after pool.end(), which made a slow CI runner report an uncaught 57P01 error.
+  void names;
   await admin?.end();
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });

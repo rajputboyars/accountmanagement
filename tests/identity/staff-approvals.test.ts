@@ -64,13 +64,13 @@ describe("staff controls (role assignment and session revocation)", () => {
     const owner = await signInAs(shopA.users.owner);
     const cashierSignIn = await signInAs(shopA.users.cashier);
     expect(await validateSessionToken(cashierSignIn.token)).not.toBeNull();
-    const updated = await updateStaffRole(owner.session, shopA.users.cashier.id, "manager");
+    const updated = await updateStaffRole(owner.session, shopA.users.cashier.id, "manager", OWNER_PIN);
     expect(updated.role).toBe("manager");
     expect(await validateSessionToken(cashierSignIn.token)).toBeNull();
     const [audit] = await db.owner.select().from(auditLog).where(and(eq(auditLog.entityId, shopA.users.cashier.id), eq(auditLog.action, "identity.staff_role_updated")));
     expect(audit).toMatchObject({ before: { role: "cashier" }, after: { role: "manager" }, userId: owner.session.userId });
-    await updateStaffRole(owner.session, shopA.users.cashier.id, "cashier");
-    await expect(updateStaffRole(owner.session, shopB.users.cashier.id, "manager")).rejects.toBeInstanceOf(NotFoundError);
+    await updateStaffRole(owner.session, shopA.users.cashier.id, "cashier", OWNER_PIN);
+    await expect(updateStaffRole(owner.session, shopB.users.cashier.id, "manager", OWNER_PIN)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("signs a staff member out without switching the account off", async () => {
@@ -88,9 +88,9 @@ describe("staff controls (role assignment and session revocation)", () => {
   it("switching a staff member off signs them out", async () => {
     const owner = await signInAs(shopA.users.owner);
     const inventory = await signInAs(shopA.users.inventory);
-    await setStaffActive(owner.session, shopA.users.inventory.id, false);
+    await setStaffActive(owner.session, shopA.users.inventory.id, false, OWNER_PIN);
     expect(await validateSessionToken(inventory.token)).toBeNull();
-    await setStaffActive(owner.session, shopA.users.inventory.id, true);
+    await setStaffActive(owner.session, shopA.users.inventory.id, true, OWNER_PIN);
   });
 });
 

@@ -590,34 +590,54 @@ const recoveryText = (name, hash) => `NEXORA BACKUP RECOVERY
 File:    ${name}
 SHA-256: ${hash}
 
-You need: this file, the backup passphrase (from your password manager), and on the new computer
-PostgreSQL 18 (https://www.enterprisedb.com/download-postgresql-binaries) and GPG
-(https://www.gpg4win.org). Restore into a LOCAL, empty PostgreSQL first. Never restore straight
-over Production.
+You need: this file, the backup passphrase (from your password manager), and a Windows computer with
+  - PostgreSQL 18 (https://www.enterprisedb.com/download-postgresql-binaries). The database uses the
+    extensions plpgsql, pg_trgm and pgcrypto, which are included in that download.
+  - GPG (https://www.gpg4win.org).
+Restore into a LOCAL, empty PostgreSQL only. Never restore straight over Production.
 
-Use Command Prompt (cmd.exe), not PowerShell 5.1, which corrupts binary pipes.
+The restored copy is real shop data. Before you start, turn off Windows clipboard history. Error
+messages can quote customer data, so do not paste or screenshot them without removing it.
+
+IF ANY STEP FAILS, or you stop early, or the window closes or the power goes: DO STEP 6.
+
+Use ONE Command Prompt (cmd.exe) window, not PowerShell. Run every command in the folder that holds
+this file, after adding your PostgreSQL "bin" folder to PATH, for example:
+     set "PATH=C:\\pgsql\\bin;%PATH%"
 
 1. Check the file. The hash must equal the SHA-256 above.
      certutil -hashfile ${name} SHA256
 
-2. Start an empty local server (from the PostgreSQL "bin" folder).
-     initdb -D C:\\nexora-restore -U cloud_admin -E UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 -A trust
-     pg_ctl -D C:\\nexora-restore -o "-p 55432 -h 127.0.0.1" -l "%TEMP%\\nexora-restore.log" start
+2. Make a private, encrypted folder and start an empty local server in it. If the folder already
+   exists, do step 6 first. If cipher fails (Windows Home has no EFS), stop unless the drive is
+   protected by device encryption.
+     mkdir "%USERPROFILE%\\nexora-restore"
+     icacls "%USERPROFILE%\\nexora-restore" /inheritance:r /grant:r "%USERDOMAIN%\\%USERNAME%:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
+     cipher /e "%USERPROFILE%\\nexora-restore"
+     powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')" > "%USERPROFILE%\\nexora-restore\\pw"
+     set /p PGPASSWORD=<"%USERPROFILE%\\nexora-restore\\pw"
+     initdb -D "%USERPROFILE%\\nexora-restore\\data" -U cloud_admin -E UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 -A scram-sha-256 --pwfile="%USERPROFILE%\\nexora-restore\\pw"
+     del "%USERPROFILE%\\nexora-restore\\pw"
+     pg_ctl -D "%USERPROFILE%\\nexora-restore\\data" -o "-p 55432 -h 127.0.0.1 -c logging_collector=off -c log_min_messages=panic -c log_min_error_statement=panic" -w start
 
 3. Create the roles and the empty database.
 ${ROLE_SQL.map((sql) => `     psql -h 127.0.0.1 -p 55432 -U cloud_admin -d postgres -c "${sql}"`).join("\n")}
 
-4. Decrypt. GPG asks for the passphrase. This writes a PLAINTEXT file: delete it in step 6.
-     gpg -o nexora.dump -d ${name}
+4. Decrypt into the private folder. GPG asks for the passphrase. This file is PLAINTEXT.
+     gpg --no-symkey-cache -o "%USERPROFILE%\\nexora-restore\\nexora.dump" -d ${name}
+     gpgconf --kill gpg-agent
 
-5. Restore. It must finish with no errors.
-     pg_restore --exit-on-error -h 127.0.0.1 -p 55432 -U cloud_admin -d ${EXPECTED_DATABASE} nexora.dump
+5. Restore. It must finish with no errors. Then check the data you need.
+     pg_restore --exit-on-error -h 127.0.0.1 -p 55432 -U cloud_admin -d ${EXPECTED_DATABASE} "%USERPROFILE%\\nexora-restore\\nexora.dump"
+     del "%USERPROFILE%\\nexora-restore\\nexora.dump"
+     psql -h 127.0.0.1 -p 55432 -U cloud_admin -d ${EXPECTED_DATABASE} -c "select count(*) from drizzle.__drizzle_migrations"
 
-6. Delete the plaintext file. When you have finished, stop and delete the local server.
-     del nexora.dump
-     pg_ctl -D C:\\nexora-restore stop
-     rmdir /s /q C:\\nexora-restore
-     del "%TEMP%\\nexora-restore.log"
+6. Clean up. ALWAYS do this, also after a failure. A command for something that was never created
+   reports an error; carry on with the next one.
+     pg_ctl -D "%USERPROFILE%\\nexora-restore\\data" -m immediate -w stop
+     gpgconf --kill gpg-agent
+     rmdir /s /q "%USERPROFILE%\\nexora-restore"
+     set PGPASSWORD=
 
 Restoring into Neon needs its own plan: role passwords are not in the backup, and the two
 "ALTER DEFAULT PRIVILEGES FOR ROLE cloud_admin" entries cannot be applied there.

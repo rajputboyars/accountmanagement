@@ -4,9 +4,11 @@ import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { useT } from "@/components/nexora/language-provider";
+import { OwnerPinField } from "@/components/nexora/owner-pin-field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addStaffAction, revokeStaffAccessAction, setPinAction, setStaffActiveAction, updateStaffRoleAction, type FormState } from "./actions";
+import { addStaffAction, revokeOtherSessionsAction, revokeSessionAction, revokeStaffAccessAction, setPinAction, setStaffActiveAction, updateStaffRoleAction, type FormState } from "./actions";
 
 const fieldClass = "flex flex-col gap-2 text-sm font-medium text-foreground";
 
@@ -62,7 +64,8 @@ export function AddStaffForm() {
         </select>
       </label>
       <Submit>{t("settings.addPersonButton")}</Submit>
-      <div className="sm:col-span-4">
+      <div className="sm:col-span-4 empty:hidden">
+        <OwnerPinField />
         <FormMessage state={state} />
       </div>
     </form>
@@ -76,6 +79,7 @@ export function StaffActiveToggle({ userId, active, name }: { userId: string; ac
     <form action={action} className="flex flex-col items-end gap-1">
       <input type="hidden" name="userId" value={userId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
+      <OwnerPinField reveal={Boolean(state.error)} />
       <Submit variant="outline">{t(active ? "settings.deactivate" : "settings.reactivate")}<span className="sr-only"> {name}</span></Submit>
       {state.error ? (
         <span role="alert" className="text-xs text-danger">
@@ -105,6 +109,7 @@ export function StaffRoleForm({ userId, currentRole, name }: { userId: string; c
         </select>
         <Submit variant="outline">{t("settings.change")}<span className="sr-only"> {t("settings.roleFor", { name })}</span></Submit>
       </div>
+      <OwnerPinField reveal={Boolean(state.error)} />
       {state.error ? <span role="alert" className="text-xs text-danger">{state.error}</span> : null}
       {state.message ? <span role="status" className="text-xs text-success">{state.message}</span> : null}
     </form>
@@ -128,7 +133,13 @@ export function PinForm({ pinSet }: { pinSet: boolean }) {
   const t = useT();
   const [state, action] = useActionState(setPinAction, {});
   return (
-    <form key={state.nonce} action={action} className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+    <form key={state.nonce} action={action} className={pinSet ? "grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" : "grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"}>
+      {pinSet ? (
+        <label className={fieldClass}>
+          {t("settings.currentPin")}
+          <Input name="currentPin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} className="h-11 tracking-widest" />
+        </label>
+      ) : null}
       <label className={fieldClass}>
         {t(pinSet ? "settings.newPin" : "settings.pinField")}
         <Input name="pin" type="password" inputMode="numeric" autoComplete="new-password" minLength={4} maxLength={6} required className="h-11 tracking-widest" />
@@ -138,9 +149,49 @@ export function PinForm({ pinSet }: { pinSet: boolean }) {
         <Input name="confirmPin" type="password" inputMode="numeric" autoComplete="new-password" minLength={4} maxLength={6} required className="h-11 tracking-widest" />
       </label>
       <Submit>{t(pinSet ? "settings.changePin" : "settings.setPin")}</Submit>
-      <div className="sm:col-span-3">
+      <div className="sm:col-span-4 flex flex-col gap-2">
+        {pinSet ? <p className="text-xs text-muted-foreground">{t("settings.currentPinHelp")}</p> : null}
         <FormMessage state={state} />
       </div>
     </form>
+  );
+}
+
+export type SessionRow = { id: string; current: boolean; signedInAt: string; expiresAt: string };
+
+/** My live sign-ins. The one in use is marked and cannot be ended here; the others end at once, server-side. */
+export function SessionList({ sessions }: { sessions: SessionRow[] }) {
+  const t = useT();
+  const [state, action] = useActionState(revokeSessionAction, {});
+  const [bulkState, bulkAction] = useActionState(revokeOtherSessionsAction, {});
+  const others = sessions.filter((row) => !row.current);
+  return (
+    <div className="flex flex-col gap-3">
+      <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
+        {sessions.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 flex-col gap-0.5 text-sm">
+              <span className="font-medium text-foreground">
+                {t("sessions.signedInAt", { when: row.signedInAt })}
+                {row.current ? <Badge variant="success" className="ml-2 align-middle">{t("sessions.thisOne")}</Badge> : null}
+              </span>
+              <span className="text-muted-foreground">{t("sessions.until", { when: row.expiresAt })}</span>
+            </div>
+            {row.current ? null : (
+              <form action={action}>
+                <input type="hidden" name="sessionId" value={row.id} />
+                <Submit variant="outline">{t("sessions.end")}</Submit>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others.length === 0 ? <p className="text-sm text-muted-foreground">{t("sessions.noOthers")}</p> : (
+        <form action={bulkAction}>
+          <Submit variant="outline">{t("sessions.endOthers")}</Submit>
+        </form>
+      )}
+      <FormMessage state={state.error || state.message ? state : bulkState} />
+    </div>
   );
 }

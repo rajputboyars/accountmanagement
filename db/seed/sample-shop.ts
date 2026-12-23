@@ -105,12 +105,13 @@ function assertSafeToSeed(url: string) {
   if (demo && url) return;
   if (process.env.NODE_ENV === "production") throw new Error("Refusing to seed: NODE_ENV is production.");
   if (process.env.SEED_ALLOW !== "true") throw new Error('Refusing to seed: set SEED_ALLOW="true" in your local .env.');
-  if (!url) throw new Error("Refusing to seed: DATABASE_MIGRATION_URL or DATABASE_URL is not set.");
+  if (!url) throw new Error("Refusing to seed: DATABASE_MIGRATION_URL is not set (the seed never falls back to another connection).");
   if (!isLocalDatabase(url)) throw new Error("Refusing to seed: the database host is not localhost.");
 }
 
 async function main() {
-  const url = process.env.DATABASE_MIGRATION_URL ?? process.env.DATABASE_URL ?? "";
+  // The seed writes journals and cache tables as the schema owner. It never falls back to DATABASE_URL or APP_DATABASE_URL.
+  const url = process.env.DATABASE_MIGRATION_URL ?? "";
   assertSafeToSeed(url);
 
   const pool = new Pool({ connectionString: url, max: 1, application_name: "nexora-seed" });

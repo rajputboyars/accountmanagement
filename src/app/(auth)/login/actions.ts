@@ -1,5 +1,7 @@
 "use server";
 
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { requestSignInCode, SignInError, signInWithCode, signOut, type SignInFailure } from "@/modules/identity";
 import { toActionError } from "@/server/action-result";
@@ -25,7 +27,9 @@ export async function loginAction(previous: LoginState, formData: FormData): Pro
 
   if (intent === "request") {
     try {
-      const { resendAfterSeconds, demoCode } = await requestSignInCode({ phone });
+      // The first address in x-forwarded-for is the client as the host (Vercel) saw it; it is hashed before use.
+      const forwarded = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || (await headers()).get("x-real-ip");
+      const { resendAfterSeconds, demoCode } = await requestSignInCode({ phone, ip: forwarded }, { defer: (task) => after(task) });
       return {
         step: "code",
         phone,

@@ -6,6 +6,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import type { RoleName } from "@/shared/permissions";
 import { requirePermission } from "./authorization";
 import { phoneSchema } from "./otp";
+import { readOwnerPin, requireOwnerPinIfSet } from "./pin";
 import { revokeAllSessionsForUser, type SessionContext } from "./sessions";
 import { users } from "./schema";
 
@@ -45,6 +46,7 @@ export async function getStaffMember(session: SessionContext, userId: string): P
 export async function addStaffMember(session: SessionContext, input: unknown): Promise<StaffMember> {
   await requirePermission(session, "staff.manage");
   const data = newStaffSchema.parse(input);
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   return withTransaction(async (tx) => {
     const [row] = await tx
       .insert(users)
@@ -63,9 +65,10 @@ export async function addStaffMember(session: SessionContext, input: unknown): P
 }
 
 /** Deactivating someone also signs them out everywhere. The owner cannot be deactivated. */
-export async function setStaffActive(session: SessionContext, userId: string, active: boolean): Promise<void> {
+export async function setStaffActive(session: SessionContext, userId: string, active: boolean, ownerPin?: string): Promise<void> {
   await requirePermission(session, "staff.manage");
   if (userId === session.userId) throw new ForbiddenError("You can't deactivate your own account.");
+  await requireOwnerPinIfSet(session, ownerPin);
   await withTransaction(async (tx: Transaction) => {
     const [row] = await tx
       .update(users)
@@ -88,10 +91,11 @@ const assignableRolesSchema = z.enum(["manager", "cashier", "inventory"], {
 });
 
 /** Owner only: updates a staff member's role and immediately signs them out so the change takes effect. */
-export async function updateStaffRole(session: SessionContext, userId: string, newRole: RoleName): Promise<StaffMember> {
+export async function updateStaffRole(session: SessionContext, userId: string, newRole: RoleName, ownerPin?: string): Promise<StaffMember> {
   await requirePermission(session, "staff.manage");
   if (userId === session.userId) throw new ForbiddenError("You can't change your own role.");
   const validatedRole = assignableRolesSchema.parse(newRole);
+  await requireOwnerPinIfSet(session, ownerPin);
 
   return withTransaction(async (tx) => {
     const [existing] = await tx

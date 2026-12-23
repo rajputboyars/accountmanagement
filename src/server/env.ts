@@ -8,15 +8,49 @@ import { z } from "zod";
 const nodeEnv = z.enum(["development", "test", "production"]).default("development");
 
 const postgresUrl = z
-  .string({ error: "DATABASE_URL is not set. Copy .env.example to .env and fill in your local database." })
-  .min(1, "DATABASE_URL is empty.")
-  .refine((value) => /^postgres(ql)?:\/\//.test(value), "DATABASE_URL must start with postgres:// or postgresql://");
+  .string({ error: "APP_DATABASE_URL is not set. The app connects only through APP_DATABASE_URL (the least-privilege nexora_app role). See .env.example." })
+  .min(1, "APP_DATABASE_URL is empty.")
+  .refine((value) => /^postgres(ql)?:\/\//.test(value), "APP_DATABASE_URL must start with postgres:// or postgresql://");
 
-const dbEnvSchema = z.object({
-  NODE_ENV: nodeEnv,
-  DATABASE_URL: postgresUrl,
-  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
-});
+/**
+ * Role names that must never serve application traffic: schema owners and superusers. The runtime
+ * role is `nexora_app`; DDL and migrations use DATABASE_MIGRATION_URL from CI only.
+ */
+const OWNER_LIKE_USER = /(^|[^a-z0-9])(owner|admin|administrator|superuser|root|postgres|neondb_owner)([^a-z0-9]|$)/i;
+
+export function databaseUser(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).username);
+  } catch {
+    return "";
+  }
+}
+
+export function isOwnerLikeUser(user: string): boolean {
+  return user === "" || OWNER_LIKE_USER.test(user);
+}
+
+const dbEnvSchema = z
+  .object({
+    NODE_ENV: nodeEnv,
+    // Runtime connection. Deliberately NOT DATABASE_URL: that name is managed by the Neon integration and holds the owner role.
+    APP_DATABASE_URL: postgresUrl,
+    // Only read to prove the runtime never uses the owner connection.
+    DATABASE_MIGRATION_URL: z.string().optional(),
+    DATABASE_URL_UNPOOLED: z.string().optional(),
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
+  })
+  .superRefine((env, ctx) => {
+    const user = databaseUser(env.APP_DATABASE_URL);
+    if (isOwnerLikeUser(user)) {
+      ctx.addIssue({ code: "custom", path: ["APP_DATABASE_URL"], message: "APP_DATABASE_URL must use the restricted application role (nexora_app), not an owner, admin or superuser role." });
+    }
+    for (const other of [env.DATABASE_MIGRATION_URL, env.DATABASE_URL_UNPOOLED]) {
+      if (other && databaseUser(other) === user) {
+        ctx.addIssue({ code: "custom", path: ["APP_DATABASE_URL"], message: "APP_DATABASE_URL uses the same role as the migration connection. The runtime must use its own restricted role." });
+      }
+    }
+  });
 
 const authEnvSchema = z
   .object({

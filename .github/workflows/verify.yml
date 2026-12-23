@@ -1,0 +1,39 @@
+# Shared verification, called by ci.yml (pull requests) and release.yml (master). One definition, so a pull request
+# is checked exactly the way a release is. Holds no secrets. Integration tests start disposable PostgreSQL
+# containers themselves (Docker is available on ubuntu-latest), so no database service is declared here.
+name: verify
+
+on:
+  workflow_call:
+    inputs:
+      audit:
+        description: "Fail on high or critical advisories in production dependencies"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, types, schema and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run db:check
+      - run: npm test
+      # Advisories are published at any time, so a release (audit: false) is never blocked by a new one; the pull
+      # request that proposed the change was.
+      - name: Audit production dependencies
+        if: inputs.audit
+        run: npm audit --omit=dev --audit-level=high
