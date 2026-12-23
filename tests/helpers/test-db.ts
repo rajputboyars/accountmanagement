@@ -37,7 +37,9 @@ export function setupTestDatabase(): TestDatabase {
     await closeDb();
     await handle.ownerPool?.end();
     const admin = new Pool({ connectionString: url("nexora_owner", pg.ownerPassword, "postgres"), max: 1 });
-    await admin.query(`DROP DATABASE IF EXISTS ${handle.name} WITH (FORCE)`);
+    // Best effort and never forced: terminating a backend that is still closing surfaced as an uncaught 57P01 on slow CI
+    // runners, and the whole container is discarded after the run anyway.
+    await admin.query(`DROP DATABASE IF EXISTS ${handle.name}`).catch(() => undefined);
     await admin.end();
   });
 

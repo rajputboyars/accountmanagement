@@ -19,7 +19,7 @@ let admin: Pool | undefined;
 
 afterAll(async () => {
   for (const pool of pools) await pool.end().catch(() => undefined);
-  for (const name of names) await admin?.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
+  for (const name of names) await admin?.query(`DROP DATABASE IF EXISTS "${name}"`).catch(() => undefined);
   await admin?.end();
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 });

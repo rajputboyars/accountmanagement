@@ -19,7 +19,7 @@ afterAll(async () => {
   await upgradeAppPool?.end();
   await upgradeOwnerPool?.end();
   if (adminPool) {
-    await adminPool.query(`DROP DATABASE IF EXISTS "${upgradeDatabaseName}" WITH (FORCE)`);
+    await adminPool.query(`DROP DATABASE IF EXISTS "${upgradeDatabaseName}"`).catch(() => undefined);
     await adminPool.end();
   }
   rmSync(upgradeMigrationsFolder, { recursive: true, force: true });

@@ -72,7 +72,7 @@ describe("scripts/apply-app-grants.mjs", () => {
         await probe.end();
       }
     } finally {
-      await admin.query(`DROP DATABASE IF EXISTS ${empty} WITH (FORCE)`);
+      await admin.query(`DROP DATABASE IF EXISTS ${empty}`).catch(() => undefined);
     }
   });
 });
@@ -130,7 +130,7 @@ describe("db/seed/sample-shop.ts (public demo seed)", () => {
       const result = seed({ DATABASE_MIGRATION_URL: ownerUrl(empty), SEED_ALLOW: "true" });
       expect(result.status).not.toBe(0);
     } finally {
-      await admin.query(`DROP DATABASE IF EXISTS ${empty} WITH (FORCE)`);
+      await admin.query(`DROP DATABASE IF EXISTS ${empty}`).catch(() => undefined);
     }
   });
 });
