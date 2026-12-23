@@ -1,59 +1,51 @@
 # Production readiness gate (Single-shop V1)
 
-Date: 23 Dec 2026. Branch `feat/least-privilege-db-foundation` (HEAD `910d8a9` plus uncommitted work; not pushed). **Verdict: B. NOT READY — specific blockers remain.** Nothing in this pass changed GitHub, Vercel, Neon or Production. Statuses: READY, BLOCKED, UNVERIFIED, NOT REQUIRED FOR SINGLE-SHOP V1, DEFERRED. The procedure is `docs/deployment.md` section 8; the read-only checker is `scripts/prod-preflight.mjs`.
+Updated 23 Dec 2026. Branch `feat/least-privilege-db-foundation`, PR #4 (open, **not merged**). **Verdict: B. NOT READY — specific blockers remain.** Statuses: READY, BLOCKED, UNVERIFIED, DEFERRED, NOT REQUIRED FOR SINGLE-SHOP V1. The procedure is `docs/deployment.md` section 8; the read-only checker is `scripts/prod-preflight.mjs`.
 
-## What was actually inspected (read-only)
+## What was verified from this session (metadata only, no values read)
 
-| Source | Result |
+| Area | Result |
 | --- | --- |
-| GitHub API | No environments, no repository secrets, no repository variables, no rulesets, `master` not protected, no workflow has ever run. PR #4 is open and mergeable with only the Vercel preview check; its head is `910d8a9`, so the Prompt 2 to 4 work is **not on GitHub** |
-| Vercel connector | Team visible, **zero projects visible**: project settings and environment variable names are not readable from here (UNVERIFIED) |
-| Neon | No access or credentials in this session (UNVERIFIED) |
-| Live demo `/api/health` (public GET) | `ok`, database ok, migrations current, build `13114c3921a9` (an older commit: none of this branch is deployed) |
-| Live demo `/login` (public GET) | Demo mode with sign-in code on screen, HSTS and `X-Frame-Options` present, no CSP (older code). Correct for the public demo, wrong for a commercial shop |
+| GitHub `production` environment | Exists; one required reviewer; deployment branches limited to `master` |
+| GitHub environment secrets | `VERCEL_ORG_ID` only. **Missing:** `DATABASE_MIGRATION_URL`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` |
+| GitHub repository variables | `PRODUCTION_URL`, `PRODUCTION_DB_ENDPOINT` set |
+| `master` ruleset | Active: no deletion, no force push, pull request required (0 approvals, because the sole maintainer cannot approve their own PR; the environment reviewer is the second control), conversations resolved, check `verify / Lint, types, schema and tests` required and up to date |
+| PR CI | Runs on PR #4 (first run started on the pushed commit) |
+| Vercel | The connector lists the team and **no projects**; the project exists (preview checks link to it) but its settings cannot be read or changed here |
+| Neon | No Neon CLI, token or console API access in this session; nothing read or changed |
+| Live demo (public GET) | Older build, demo mode with on-screen codes, health ok |
 
 ## Checklist
 
-| # | Item | Status | Evidence / reason |
+| # | Item | Status | Detail |
 | --- | --- | --- | --- |
-| 1 | Repository implementation | READY | Complete on the working tree; **uncommitted and unpushed**, so it must be committed to PR #4 before any release |
-| 2 | Automated tests and build | READY | PG16 and PG18: 114 files, 1040 tests, 0 failed, 0 skipped; lint, typecheck, `db:check`, audit, build pass. Run before the last uncommitted edits only if you change code again |
-| 3 | Neon Production credential rotation | BLOCKED | Needs the founder's explicit authorization of that exact operation and Neon console access. Old credential is assumed compromised |
-| 4 | Least-privilege Production role | BLOCKED | Production has no `nexora_app` (verified earlier, not re-verifiable now). Needs authorization to create the role and apply `db/ops/app-grants.sql`. Rehearsed on staging only |
-| 5 | Vercel runtime configuration | UNVERIFIED | Project not visible to the connector. `APP_DATABASE_URL` presence, obsolete `DATABASE_URL*` removal, `DEMO_MODE`, `SMS_PROVIDER` and the production URL cannot be confirmed |
-| 6 | GitHub Production environment and branch protection | BLOCKED | Verified absent. Needs repository-admin action by the founder |
-| 7 | SMS / DLT | BLOCKED | Needs the founder's MSG91 account, DLT entity, sender and approved template. Code path is ready and gated (`console` refused in production; `demo` needs `DEMO_MODE=true`; `msg91` needs its settings) |
-| 8 | Monitoring | BLOCKED | No monitor, alert destination or log drain exists. Repo side ready (`/api/health` 200/503, structured error lines, commit id) |
-| 9 | Backup and independent restore | BLOCKED | Tool exists and is pinned to the Production endpoint; no verified backup and no restore drill has been performed on an authorized machine. Mandatory before real customer data |
-| 10 | Staging accounting verification | BLOCKED | No staging credentials available (env files deleted). Accounting integration tests pass on PG16 and PG18; the Neon scenario is not run |
-| 11 | Production preflight | BLOCKED | Needs steps 3 to 6 done first and the connection strings supplied securely; it cannot pass today (no role, old credential not proven rejected) |
-| 12 | PR #4 merge authorization | BLOCKED | Not requested and not given. Merge only after items 3 to 11 and a pushed, reviewed diff |
-| 13 | First Production deployment authorization | BLOCKED | Not requested and not given. The release workflow cannot run (no environment, secrets or variables) |
-| — | Multi-tenant, billing, offline, WhatsApp outbox cron | NOT REQUIRED FOR SINGLE-SHOP V1 / DEFERRED | Founder decision: Single-shop V1. Offline, WhatsApp cron: DEFERRED |
-| — | CSP enforcement | DEFERRED | Report-only; enforcement is unsafe with `cacheComponents` (see `docs/deployment.md` section 11). Not a launch blocker for a single shop; a hardening item |
+| 1 | Repository changes and PR #4 | READY | Committed and pushed (see PR #4 for the latest commit). `.claude/launch.json` was excluded. Not merged |
+| 2 | GitHub environment and branch protection | BLOCKED | Environment, reviewer, branch policy, variables and ruleset are in place. Three secrets cannot be created until their values exist: the migration URL needs the rotated owner credential, the token and project id need Vercel access |
+| 3 | Neon credential rotation | BLOCKED | Not performed. No Neon API access here, and a reset now would take the live demo down: its running (old) build reads the owner connection that the reset invalidates, and the replacement build cannot be deployed until the separate release approval. Needs the founder to choose the maintenance window (see actions) |
+| 4 | Production `nexora_app` role and grants | BLOCKED | Not created (no Neon access). Rehearsed on staging only. The role can be created ahead of the rotation without breaking anything |
+| 5 | Vercel runtime configuration | UNVERIFIED | Project not visible to the connector; `APP_DATABASE_URL` and the demo variables cannot be set or read here |
+| 6 | Demo / commercial separation | READY (code) / UNVERIFIED (Production settings) | Code: `console` refused in production, `demo` needs `DEMO_MODE=true` and the sender re-checks it, `msg91` needs its settings, or the server does not start. Production environment values not inspected |
+| 7 | MSG91 and DLT | BLOCKED | Needs the founder's MSG91 account, DLT entity, sender id and an approved OTP template; none exist in this repository or session |
+| 8 | Monitoring and logging | BLOCKED | No uptime monitor, alert destination or log drain exists. Repo side ready: `/api/health` (200/503, commit id), structured error lines without secrets |
+| 9 | Backup and restore readiness | BLOCKED | Tool reviewed (pinned to the Production endpoint, role and database; encrypted; restores only into a throwaway local server; row-fingerprint comparison). No restore drill has been run on a machine with PostgreSQL 18 and GPG here. Mandatory before real customer data |
+| 10 | Staging accounting reconciliation | BLOCKED | No isolated staging credentials available. Local integration tests (PG16 and PG18, 1040 each) are not staging verification |
+| 11 | CSP and other security items | READY / DEFERRED | CSP is **report-only**; enforcement DEFERRED (unsafe under `cacheComponents`: 14 of 23 shell scripts lack a nonce; options in `docs/deployment.md` section 11). Import limits: enforced server-side, 900 KB and 2,000 rows. CSRF: Next.js same-origin check on server actions, session cookie `httpOnly`, `sameSite=lax`, `secure` in production. OTP enumeration and timing closed. Release secret isolation tested |
+| 12 | Production preflight | BLOCKED | Cannot pass until items 3 to 5 exist (no role, old credential not yet proven rejected) |
+| 13 | PR #4 merge approval | BLOCKED | Separate final approval required; not given |
+| 14 | First deployment approval | BLOCKED | Separate final approval required; not given. The release workflow also cannot pass its preflight until the three missing secrets exist |
 
-## Completed repository work
-Least-privilege runtime and fail-closed env; migration/runtime credential separation; grants and a grant-matrix test; release workflow with preflight, ordering, least-privilege permissions and SHA pins; PR CI; read-only Production preflight script; 16-step cutover runbook; health endpoint with exact migration comparison; structured error logging; OTP enumeration closed (uniform responses, deferred SMS) with per-phone, per-IP and global limits; PIN step-up; session list and revoke; day-lock date fix; CSP report-only; `shadcn` moved to dev dependencies.
+Not required for Single-shop V1 / deferred: multi-tenant, subscriptions and billing, offline mode, WhatsApp outbox automation.
 
-## Completed external configuration
-None. (The public demo runs older code and was not changed.)
+## Tests (unchanged code since these runs)
+PostgreSQL 16 and 18 full suites: 114 files, 1040 tests each, 0 failed, 0 skipped. Lint, typecheck, `db:check`, `npm audit --omit=dev` (0), full audit (11 moderate, dev tooling only), production build (65 pages). The PR CI repeats lint, typecheck, `db:check`, tests and the audit on GitHub's runner.
 
-## Founder authorizations needed
-1. Rotate the owner credential on the Production Neon branch (and staging branches).
-2. Create the Production `nexora_app` role and apply the grants.
-3. Change Vercel Production variables (add `APP_DATABASE_URL`; later remove the owner `DATABASE_URL*`; set commercial `SMS_PROVIDER`, no demo variables).
-4. Create the GitHub `production` environment, secrets, variables, reviewers and the `master` ruleset.
-5. Push the branch and update PR #4 (commit and push of the uncommitted work).
-6. Merge PR #4, then the first release.
-
-## Minimum remaining founder actions, in order
-1. Authorize commit and push of the current work to PR #4 (no merge).
-2. Run `scripts/prod-backup.mjs` on your machine and complete one restore drill into a local throwaway server (`docs/deployment.md` section 10). No customer data yet, but the drill proves the tool.
-3. Rotate the Neon owner credential, create `nexora_app`, apply grants (runbook steps 3 to 6).
-4. Set `APP_DATABASE_URL` in Vercel Production (step 7). If the project is to be inspected by the assistant, give the connector access to it.
-5. Create the GitHub `production` environment, add the secrets `DATABASE_MIGRATION_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, the variables `PRODUCTION_URL`, `PRODUCTION_DB_ENDPOINT`, set required reviewers and the `master` ruleset (steps 9 to 11).
-6. Create an uptime monitor with an alert destination on `/api/health`, and a log drain.
-7. For a commercial shop: complete MSG91/DLT and set `SMS_PROVIDER=msg91` with its variables; ensure `DEMO_MODE` is unset.
-8. Run `node scripts/prod-preflight.mjs` with the settings in the environment (step 12); every check must pass, including rejection of the old credential.
-9. Approve the PR #4 merge; approve the `production` environment run; verify `/api/health` shows the new commit; remove the owner `DATABASE_URL*` variables from Vercel.
-10. Optionally, before real customer data, run the staging accounting scenario.
+## Founder actions, in execution order
+1. Give the assistant access, or do these yourself in the Neon console: create the Production `nexora_app` role, then run `npm run db:grants` with the owner connection (no outage; nothing uses the role yet).
+2. Open the Vercel project and add Production `APP_DATABASE_URL` (the pooled `nexora_app` string, sensitive). Share the project with the connector if you want it inspected.
+3. Choose the rotation window and accept that the live demo is offline from the Neon password reset until the release is deployed (alternatively accept leaving the owner credential until release day). Then reset the Production owner password and every staging branch's.
+4. Add the GitHub `production` environment secrets: `DATABASE_MIGRATION_URL` (new direct owner string), `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`.
+5. Set up the uptime monitor (alert destination) and a log drain.
+6. Commercial SMS: MSG91 account, DLT entity, sender and approved template; set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`, `MSG91_OTP_VARIABLE`; remove `DEMO_MODE`.
+7. Run the backup script and one restore drill on your machine.
+8. Run `node scripts/prod-preflight.mjs` (settings in the environment, including the old credential in `PREFLIGHT_REVOKED_URL`); every check must pass.
+9. Separate approvals: merge PR #4, then approve the `production` environment run. Afterwards remove the owner `DATABASE_URL` and `DATABASE_URL_UNPOOLED` from Vercel.
