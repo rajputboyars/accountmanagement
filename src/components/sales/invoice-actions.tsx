@@ -5,6 +5,7 @@ import { Printer } from "lucide-react";
 import { cancelInvoiceAction } from "@/app/(app)/billing/actions";
 import { Field, FormAlert, SubmitButton } from "@/components/catalog/form-bits";
 import { useT } from "@/components/nexora/language-provider";
+import { OwnerPinField } from "@/components/nexora/owner-pin-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -39,6 +40,7 @@ export function CancelInvoice({ invoiceId, number }: { invoiceId: string; number
       <Field label={t("common.reason")} error={state.error}>
         <Input name="reason" maxLength={200} placeholder={t("bill.cancelReasonPlaceholder")} className="h-11" />
       </Field>
+      <OwnerPinField />
       <div className="flex flex-wrap gap-2">
         <SubmitButton variant="destructive">{t("bill.cancelYes")}</SubmitButton>
         <Button type="button" variant="ghost" size="touch" onClick={() => setOpen(false)}>

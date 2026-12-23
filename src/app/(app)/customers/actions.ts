@@ -69,7 +69,7 @@ export async function recordReceiptAction(_previous: FormState, formData: FormDa
 export async function reverseReceiptAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const customerId = text(formData, "customerId");
   try {
-    await reverseCustomerReceipt(await requireSession(), text(formData, "paymentId"), { reason: text(formData, "reason") });
+    await reverseCustomerReceipt(await requireSession(), text(formData, "paymentId"), { reason: text(formData, "reason"), ownerPin: text(formData, "ownerPin") });
   } catch (error) {
     unstable_rethrow(error);
     return failure(error);

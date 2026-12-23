@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { OTP_MAX_ATTEMPTS, requestSignInCode, SignInError, signInWithCode, validateSessionToken } from "@/modules/identity";
+import { OTP_MAX_REQUESTS_PER_IP_PER_HOUR, ipKey } from "@/modules/identity/otp";
 import { otpRequests } from "@/modules/identity/schema";
 import { RateLimitedError } from "@/server/errors";
 import { CapturingSender, createTestShop, randomPhone, type TestShop } from "../helpers/factories";
@@ -126,7 +127,88 @@ describe("OTP sign-in", () => {
       await requestSignInCode({ phone }, { sender });
     }
     await skipCooldown(phone);
-    await expect(requestSignInCode({ phone }, { sender })).rejects.toThrow(/Try again in an hour/);
+    await expect(requestSignInCode({ phone }, { sender })).rejects.toThrow(/Too many sign-in attempts/);
+  });
+
+  it("limits an unknown number exactly like a known one, so the limits reveal nothing", async () => {
+    const sender = new CapturingSender();
+    const unknown = randomPhone();
+    const known = shop.users.manager.phone;
+    await skipCooldown(known, 3700);
+    const observe = async (phone: string) => {
+      const outcomes: string[] = [];
+      for (let i = 0; i < 7; i++) {
+        outcomes.push(await requestSignInCode({ phone }, { sender }).then(() => "ok", (e: Error) => `${e.constructor.name}:${e.message}`));
+        await skipCooldown(phone);
+      }
+      return outcomes;
+    };
+    const [a, b] = [await observe(known), await observe(unknown)];
+    expect(a).toEqual(b);
+    expect(a.slice(0, 5).every((x) => x === "ok")).toBe(true);
+    expect(a[5]).toMatch(/^RateLimitedError:Too many sign-in attempts/);
+  });
+
+  it("limits requests per caller address, storing only a hash of it", async () => {
+    const sender = new CapturingSender();
+    const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
+    for (let i = 0; i < OTP_MAX_REQUESTS_PER_IP_PER_HOUR; i++) await requestSignInCode({ phone: randomPhone(), ip }, { sender });
+    await expect(requestSignInCode({ phone: randomPhone(), ip }, { sender })).rejects.toBeInstanceOf(RateLimitedError);
+    await expect(requestSignInCode({ phone: randomPhone(), ip: "198.51.100.9" }, { sender })).resolves.toMatchObject({ resendAfterSeconds: 30 });
+    const stored = await db.owner.select({ phone: otpRequests.phone }).from(otpRequests).where(sql`${otpRequests.phone} !~ '^[0-9]+$'`);
+    expect(stored.length).toBeGreaterThan(0);
+    expect(stored.some((row) => row.phone.includes(ip.slice(0, 5)))).toBe(false);
+    expect(ipKey(ip)).toMatch(/^i[0-9a-f]{9}$/);
+    expect(ipKey(null)).toBeNull();
+  });
+
+  it("delivers the SMS after the response, so timing does not reveal whether a number exists", async () => {
+    const sent: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const slowSender = { name: "slow-sms", send: async ({ code }: { phone: string; code: string }) => { await gate; sent.push(code); } };
+    const tasks: Array<() => Promise<void>> = [];
+    const defer = (task: () => Promise<void>) => void tasks.push(task);
+    const known = shop.users.cashier.phone;
+    await skipCooldown(known, 3700);
+
+    // The response comes back while the (blocked) SMS call has not even been made: the caller never waits for it.
+    const knownResult = await requestSignInCode({ phone: known }, { sender: slowSender, defer });
+    const unknownResult = await requestSignInCode({ phone: randomPhone() }, { sender: slowSender, defer });
+    expect(knownResult).toEqual(unknownResult);
+    expect(sent).toHaveLength(0);
+    expect(tasks).toHaveLength(1); // only the known number schedules a delivery; the unknown one sends nothing
+
+    release();
+    await Promise.all(tasks.map((task) => task()));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/^\d{6}$/);
+  });
+
+  it("keeps a provider failure away from the caller and out of the logs' code", async () => {
+    const phone = shop.users.inventory.phone;
+    await skipCooldown(phone, 3700);
+    const failing = { name: "msg91", send: async () => { throw new Error("provider said no for 123456"); } };
+    const tasks: Array<() => Promise<void>> = [];
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((line) => void logged.push(String(line)));
+    try {
+      await expect(requestSignInCode({ phone }, { sender: failing, defer: (task) => void tasks.push(task) })).resolves.toEqual({ resendAfterSeconds: 30 });
+      await expect(tasks[0]!()).resolves.toBeUndefined(); // swallowed and logged
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logged.join("\n")).toContain("otp_delivery_failed");
+    expect(logged.join("\n")).not.toContain(phone);
+    expect(logged.join("\n")).not.toContain("123456");
+  });
+
+  it("writes the same shape of work for known and unknown numbers (one consumed-or-live row, older codes invalidated)", async () => {
+    const unknown = randomPhone();
+    await requestSignInCode({ phone: unknown }, { sender: new CapturingSender() });
+    const [row] = await db.owner.select().from(otpRequests).where(eq(otpRequests.phone, unknown));
+    expect(row!.consumedAt).not.toBeNull();
+    expect(row!.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
   });
 
   it("answers the same way for unknown numbers and sends nothing", async () => {
@@ -135,7 +217,10 @@ describe("OTP sign-in", () => {
     await expect(requestSignInCode({ phone }, { sender })).resolves.toEqual({ resendAfterSeconds: 30 });
     expect(sender.sent).toHaveLength(0);
     const rows = await db.owner.select().from(otpRequests).where(eq(otpRequests.phone, phone));
-    expect(rows).toHaveLength(0);
+    // Only a consumed decoy that counts toward the limits and can never match a sign-in.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.consumedAt).not.toBeNull();
+    await expectSignInFailure(signInWithCode({ phone, code: "000000" }), "no_active_code");
   });
 
   it("rejects malformed phone numbers and codes", async () => {

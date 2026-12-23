@@ -27,7 +27,17 @@ describe("environment validation", () => {
   it("allows the on-screen demo sender only on a demo deployment", async () => {
     expect(() => getAuthEnv({ NODE_ENV: "production", OTP_PEPPER: pepper, SMS_PROVIDER: "demo" })).toThrow(/DEMO_MODE=true/);
     expect(getAuthEnv({ NODE_ENV: "production", OTP_PEPPER: pepper, SMS_PROVIDER: "demo", DEMO_MODE: "true" })).toMatchObject({ SMS_PROVIDER: "demo", DEMO_MODE: true });
-    expect(await new DemoOtpSender().send({ phone: "9876543210", code: "654321" })).toEqual({ displayCode: "654321" });
+    // The sender itself also refuses outside a demo deployment (a second lock behind the env check).
+    const before = process.env.DEMO_MODE;
+    try {
+      delete process.env.DEMO_MODE;
+      await expect(new DemoOtpSender().send({ phone: "9876543210", code: "654321" })).rejects.toThrow(/DEMO_MODE=true/);
+      process.env.DEMO_MODE = "true";
+      expect(await new DemoOtpSender().send({ phone: "9876543210", code: "654321" })).toEqual({ displayCode: "654321" });
+    } finally {
+      if (before === undefined) delete process.env.DEMO_MODE;
+      else process.env.DEMO_MODE = before;
+    }
     expect(isDemoMode({ DEMO_MODE: "true" })).toBe(true);
     expect(isDemoMode({})).toBe(false);
   });

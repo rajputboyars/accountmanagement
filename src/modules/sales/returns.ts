@@ -235,7 +235,8 @@ export async function createReturn(session: SessionContext, input: unknown): Pro
 
   return withTransaction(async (tx) => {
     const outcome = await withIdempotency<Omit<CreatedCreditNote, "replayed">>(tx, { shopId: session.shopId, userId: session.userId, key: save.idempotencyKey }, body, async () => {
-      await lockDayForWrite(tx, session.shopId, indiaDate());
+      const dayLocked = indiaDate();
+      await lockDayForWrite(tx, session.shopId, dayLocked);
       const plan = await planReturn(tx, session.shopId, data, true);
       if (plan.totals.totalPaise !== save.expectedTotalPaise) {
         throw new ConflictError("RETURN_CHANGED", "This bill changed since the return was shown (another return may have been saved). Check the new amount and save again.", { preview: returnView(plan) });
@@ -257,7 +258,7 @@ export async function createReturn(session: SessionContext, input: unknown): Pro
       const soldFrom = plan.invoice.fromChallans ? await challanGodowns(tx, session.shopId, plan.invoice.id) : await originalGodowns(tx, session.shopId, "invoice", plan.invoice.id);
       if (registered) await lockPartyBalance(tx, session.shopId, "customer", plan.customer.id);
       const { fy, number } = await takeDocumentNumber(tx, session.shopId, "CN");
-      const today = indiaDate();
+      const today = dayLocked;
       const creditNoteId = randomUUID();
       await tx.insert(creditNotes).values({
         id: creditNoteId,

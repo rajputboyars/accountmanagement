@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { bookCashOn, cashBasisFor, openingCashInBooks, postCashDifference, postCashMovement, postCashReconciled, postExpense, postExpenseVoided, resolveBankRoute, reverseJournal } from "@/modules/accounting";
 import { recordAudit } from "@/modules/audit";
-import { ANY_TARGET, consumeMatchingApproval, hasPermission, loadUserNames, requirePermission, type SessionContext } from "@/modules/identity";
+import { ANY_TARGET, consumeMatchingApproval, hasPermission, loadUserNames, readOwnerPin, requireOwnerPinIfSet, requirePermission, type SessionContext } from "@/modules/identity";
 import { paymentsOnDay, paymentTotals } from "@/modules/payments";
 import { purchasesDaySummary } from "@/modules/purchasing";
 import { salesDaySummary } from "@/modules/sales";
@@ -462,6 +462,7 @@ export async function reopenDay(session: SessionContext, date: string, input: un
   await requirePermission(session, DAY_REOPEN);
   const { reason } = reasonSchema.parse(input);
   if (!DATE.test(date)) throw new NotFoundError("Day not found.");
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   await withTransaction(async (tx) => {
     await lockDayExclusive(tx, session.shopId, date);
     const [closing] = await tx.select().from(dayClosings).where(and(eq(dayClosings.shopId, session.shopId), eq(dayClosings.businessDate, date))).limit(1).for("update");

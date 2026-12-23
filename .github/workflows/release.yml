@@ -9,8 +9,10 @@
 # One-time setup (repository owner; this file changes none of it):
 #   Environment "production" with required reviewers, restricted to the master branch, holding the
 #   environment secrets DATABASE_MIGRATION_URL (schema-owner, DIRECT/unpooled connection),
-#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID. Optional repository variables for the public
-#   demo: DEMO_MODE=true and DEMO_SEED=true, and PRODUCTION_URL for the post-deploy health check.
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID, and the repository variables PRODUCTION_URL (the
+#   post-deploy health check) and PRODUCTION_DB_ENDPOINT (the Neon endpoint id the migration URL must
+#   belong to). Optional, public demo only: DEMO_MODE=true and DEMO_SEED=true. The first step of the
+#   migrate job names anything missing and stops before a database is touched.
 #   See docs/deployment.md (section 2) for the exact setup and the rollback rules.
 name: release
 
@@ -31,24 +33,10 @@ env:
 
 jobs:
   verify:
-    name: Lint, types and tests
     if: github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run db:check
-      # Integration tests start disposable PostgreSQL containers (Docker is available on ubuntu-latest).
-      - run: npm test
+    uses: ./.github/workflows/verify.yml
+    with:
+      audit: false
 
   migrate:
     name: Migrate database, apply grants, seed demo
@@ -58,6 +46,51 @@ jobs:
     timeout-minutes: 20
     environment: production
     steps:
+      # Preflight: nothing below runs against a database unless every required setting exists and the migration
+      # connection looks right. Only NAMES are ever printed. The three Vercel secrets are tested for presence
+      # here (a true/false, not the value), so the deploy job is not left half-configured after a migration.
+      - name: Preflight, required settings
+        env:
+          DATABASE_MIGRATION_URL: ${{ secrets.DATABASE_MIGRATION_URL }}
+          HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+          HAS_VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID != '' }}
+          HAS_VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID != '' }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          PRODUCTION_DB_ENDPOINT: ${{ vars.PRODUCTION_DB_ENDPOINT }}
+        run: |
+          missing=""
+          [ -n "$DATABASE_MIGRATION_URL" ] || missing="$missing secret:DATABASE_MIGRATION_URL"
+          [ "$HAS_VERCEL_TOKEN" = "true" ] || missing="$missing secret:VERCEL_TOKEN"
+          [ "$HAS_VERCEL_ORG_ID" = "true" ] || missing="$missing secret:VERCEL_ORG_ID"
+          [ "$HAS_VERCEL_PROJECT_ID" = "true" ] || missing="$missing secret:VERCEL_PROJECT_ID"
+          [ -n "$PRODUCTION_URL" ] || missing="$missing variable:PRODUCTION_URL"
+          [ -n "$PRODUCTION_DB_ENDPOINT" ] || missing="$missing variable:PRODUCTION_DB_ENDPOINT"
+          if [ -n "$missing" ]; then
+            echo "::error title=Release is not configured::Missing:$missing. Add them under the production environment (secrets) or repository variables, as listed in docs/deployment.md section 2. Nothing was migrated or deployed."
+            exit 1
+          fi
+          if ! printf '%s' "$PRODUCTION_URL" | grep -Eq '^https://[^/]+$'; then
+            echo "::error title=Release is not configured::PRODUCTION_URL must be https://host with no path or trailing slash."
+            exit 1
+          fi
+          if ! printf '%s' "$DATABASE_MIGRATION_URL" | grep -Eq '^postgres(ql)?:[/][/][^:@/]+:[^@]+@[^/:?]+(:[0-9]+)?/[^?]+'; then
+            echo "::error title=Migration connection::DATABASE_MIGRATION_URL is not a valid postgres connection string (value not shown)."
+            exit 1
+          fi
+          host=$(printf '%s' "$DATABASE_MIGRATION_URL" | sed -E 's#^[a-z]+:[/][/][^@]*@([^/:?]+).*#\1#')
+          user=$(printf '%s' "$DATABASE_MIGRATION_URL" | sed -E 's#^[a-z]+:[/][/]([^:@]+).*#\1#')
+          case "$host" in
+            *-pooler*) echo "::error title=Migration connection::DATABASE_MIGRATION_URL must be the DIRECT (unpooled) connection, not the pooler."; exit 1 ;;
+          esac
+          case "$host" in
+            "$PRODUCTION_DB_ENDPOINT".*.neon.tech) ;;
+            *) echo "::error title=Migration connection::DATABASE_MIGRATION_URL does not point at the endpoint named in PRODUCTION_DB_ENDPOINT. Refusing to touch a database that is not the intended Production one."; exit 1 ;;
+          esac
+          if [ "$user" = "nexora_app" ]; then
+            echo "::error title=Migration connection::DATABASE_MIGRATION_URL uses the runtime role. Migrations need the schema owner."
+            exit 1
+          fi
+          echo "Preflight passed: all required settings are present and the migration connection looks right."
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -100,7 +133,7 @@ jobs:
           node-version: 22 # vercel@69.7.0 requires node >= 22 (checked with npm view)
       - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} pull --yes --environment=production --token="$VERCEL_TOKEN"
       - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} build --prod --token="$VERCEL_TOKEN"
-      - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+      - run: npx --yes vercel@${{ env.VERCEL_CLI_VERSION }} deploy --prebuilt --prod --env APP_VERSION=${{ github.sha }} --token="$VERCEL_TOKEN"
 
   # Informational only: the deployment is already live when this runs, so a failure here cannot undo
   # it. It turns a broken release (for example a runtime that fails closed because APP_DATABASE_URL is
@@ -108,7 +141,7 @@ jobs:
   smoke:
     name: Health check after deploy
     needs: deploy
-    if: github.ref == 'refs/heads/master' && vars.PRODUCTION_URL != ''
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -121,5 +154,5 @@ jobs:
             case "$body" in *'"status":"ok"'*) echo "health ok"; exit 0;; esac
             sleep 15
           done
-          echo "Health check did not report ok" >&2
+          echo "::error title=Post-deploy health check failed::${PRODUCTION_URL}/api/health did not report ok after 6 tries. The new version is already live: fix forward, or use Instant Rollback (docs/deployment.md section 5) after reading its rules about migrations."
           exit 1

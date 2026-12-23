@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { bankAccountKeyOf, postGoodsReceiptCancelled, postGoodsReceived, postPayment, resolveBankRoute } from "@/modules/accounting";
 import { recordAudit } from "@/modules/audit";
 import { applyReceivedCost, convertQuantity, createProductWithin, listShopProductsForStock, loadProductNames, loadProductsForStock, lockProductsForStock, type ProductStockUnits } from "@/modules/catalog";
-import { hasPermission, loadUserNames, requirePermission, type SessionContext } from "@/modules/identity";
+import { hasPermission, loadUserNames, readOwnerPin, requireOwnerPinIfSet, requirePermission, type SessionContext } from "@/modules/identity";
 import { appendStockMovement, availableStock, lockStockRows, originalGodowns, resolveGodown, stockOnHand } from "@/modules/inventory";
 import { appendLedgerEntry, lockPartyBalance, partyBalance, partyBalancesFor, partyStatement } from "@/modules/ledger";
 import { findSupplier, insertSupplier, listShopSuppliers, supplierNameTaken, updateSupplierRow } from "@/modules/parties";
@@ -218,7 +218,8 @@ export async function receiveGoods(session: SessionContext, input: unknown): Pro
   try {
     return await withTransaction(async (tx) => {
       const outcome = await withIdempotency<Omit<CreatedReceipt, "replayed">>(tx, { shopId: session.shopId, userId: session.userId, key: idempotencyKey }, body, async () => {
-        await lockDayForWrite(tx, session.shopId, indiaDate());
+        const dayLocked = indiaDate();
+        await lockDayForWrite(tx, session.shopId, dayLocked);
         // 1. Document: the order (if any) decides supplier, products, units and what is left to receive.
         const order = data.purchaseOrderId ? await lockOrder(tx, session.shopId, data.purchaseOrderId) : null;
         if (order && order.status !== "ordered" && order.status !== "partially_received") {
@@ -269,7 +270,7 @@ export async function receiveGoods(session: SessionContext, input: unknown): Pro
         // 4. Supplier balance, then 5. the receipt number.
         await lockPartyBalance(tx, session.shopId, "supplier", supplier.id);
         const { fy, number } = await takeDocumentNumber(tx, session.shopId, "GRN");
-        const today = indiaDate();
+        const today = dayLocked;
         const [receipt] = await tx
           .insert(goodsReceipts)
           .values({ shopId: session.shopId, fy, number, purchaseOrderId: order?.id ?? null, supplierId: supplier.id, supplierBillNo: data.supplierBillNo, supplierBillDate: data.supplierBillDate, receivedDate: today, taxablePaise: totals.taxablePaise, gstPaise: totals.gstPaise, totalPaise: totals.totalPaise, createdBy: session.userId })
@@ -332,8 +333,10 @@ export async function cancelGoodsReceipt(session: SessionContext, receiptId: str
   await requirePermission(session, PURCHASES_CANCEL);
   const { reason } = reasonSchema.parse(input);
   if (!/^[0-9a-f-]{36}$/i.test(receiptId)) throw new NotFoundError("Receipt not found.");
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   await withTransaction(async (tx) => {
-    await lockDayForWrite(tx, session.shopId, indiaDate());
+    const dayLocked = indiaDate();
+    await lockDayForWrite(tx, session.shopId, dayLocked);
     const [receipt] = await tx.select().from(goodsReceipts).where(and(eq(goodsReceipts.id, receiptId), eq(goodsReceipts.shopId, session.shopId))).limit(1).for("update");
     if (!receipt) throw new NotFoundError("Receipt not found.");
     if (receipt.status === "cancelled") throw new ConflictError("ALREADY_CANCELLED", "This receipt is already cancelled.");
@@ -354,7 +357,7 @@ export async function cancelGoodsReceipt(session: SessionContext, receiptId: str
       }
     }
     await lockPartyBalance(tx, session.shopId, "supplier", receipt.supplierId);
-    const today = indiaDate();
+    const today = dayLocked;
     await tx.update(goodsReceipts).set({ status: "cancelled", cancelledAt: new Date(), cancelledBy: session.userId, cancelReason: reason }).where(eq(goodsReceipts.id, receipt.id));
     for (const line of lines) {
       await appendStockMovement(tx, { shopId: session.shopId, productId: line.productId, godownId: receivedInto.get(line.productId), movementDate: today, kind: "purchase", qtyBase: -parseQuantity(line.qtyBase), unitCostPaise: line.unitCostPaise, sourceType: "goods_receipt_cancel", sourceId: receipt.id, reason: `Cancelled ${receipt.number}: ${reason}`, createdBy: session.userId });
@@ -377,14 +380,15 @@ export async function paySupplier(session: SessionContext, input: unknown): Prom
   try {
     return await withTransaction(async (tx) => {
       const outcome = await withIdempotency<{ id: string; owedAfterPaise: number }>(tx, { shopId: session.shopId, userId: session.userId, key: idempotencyKey }, { action: "purchasing.supplier_payment", ...data }, async () => {
-        await lockDayForWrite(tx, session.shopId, indiaDate());
+        const dayLocked = indiaDate();
+        await lockDayForWrite(tx, session.shopId, dayLocked);
         const supplier = await findSupplier(session.shopId, data.supplierId, tx);
         await lockPartyBalance(tx, session.shopId, "supplier", supplier.id);
         const owed = owedFrom(await partyBalance(session.shopId, "supplier", supplier.id, tx));
         if (data.amount > owed) {
           throw new ConflictError("OVERPAYMENT", owed > 0 ? `You owe ${supplier.name} ${formatPaise(owed, { withPaise: true })}; you can't pay more than that.` : `You don't owe ${supplier.name} anything right now.`, { fieldErrors: { amount: `At most ${formatPaise(Math.max(owed, 0), { withPaise: true })}.` } });
         }
-        const today = indiaDate();
+        const today = dayLocked;
         const route = await resolveBankRoute(tx, session.shopId, data.method, data.bankAccountId);
         const bankKey = route.key;
         const paymentId = await recordSupplierPayment(tx, { shopId: session.shopId, fy: financialYearLabel(), supplierId: supplier.id, method: data.method, amountPaise: data.amount, reference: data.method === "cash" ? null : data.reference, businessDate: today, recordedBy: session.userId, bankAccountId: route.bankAccountId });
@@ -405,9 +409,10 @@ export async function paySupplier(session: SessionContext, input: unknown): Prom
 export async function reverseSupplierPayment(session: SessionContext, paymentId: string, input: unknown): Promise<void> {
   await requirePermission(session, SUPPLIERS_PAY);
   const { reason } = reasonSchema.parse(input);
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   await withTransaction(async (tx) => {
     const today = indiaDate();
-    await lockDayForWrite(tx, session.shopId, indiaDate());
+    await lockDayForWrite(tx, session.shopId, today);
     const result = await reverseSupplierPaymentRow(tx, session.shopId, paymentId, { fy: financialYearLabel(), businessDate: today, recordedBy: session.userId });
     if (!result) throw new NotFoundError("Payment not found.");
     if (!result.reversalId) throw new ConflictError("ALREADY_REVERSED", "This payment is already reversed.");

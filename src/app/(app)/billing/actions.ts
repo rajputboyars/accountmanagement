@@ -116,7 +116,7 @@ export async function searchProductsAction(q: string) {
 export async function cancelInvoiceAction(_previous: { error?: string; ok?: boolean }, formData: FormData): Promise<{ error?: string; ok?: boolean }> {
   const invoiceId = String(formData.get("invoiceId") ?? "");
   try {
-    await cancelInvoice(await requireSession(), invoiceId, { reason: String(formData.get("reason") ?? "") });
+    await cancelInvoice(await requireSession(), invoiceId, { reason: String(formData.get("reason") ?? ""), ownerPin: String(formData.get("ownerPin") ?? "") });
   } catch (error) {
     unstable_rethrow(error);
     return { error: (await failure(error)).error };

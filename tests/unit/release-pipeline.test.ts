@@ -54,7 +54,8 @@ describe("release pipeline", () => {
     expect(jobBlock("deploy")).not.toContain("DATABASE_MIGRATION_URL");
     expect(jobBlock("verify")).not.toContain("DATABASE_MIGRATION_URL");
     for (const match of workflow.matchAll(/DATABASE_MIGRATION_URL: (.+)/g)) expect(match[1]).toBe("${{ secrets.DATABASE_MIGRATION_URL }}");
-    expect(workflow).not.toMatch(/echo .*(DATABASE|TOKEN)/i);
+    // No step prints a secret: nothing echoes an expansion of a connection string, token or the intended endpoint.
+    expect(workflow).not.toMatch(/echo .*\$\{?(DATABASE|VERCEL|PRODUCTION_DB)/i);
     expect(workflow).not.toMatch(/postgres(ql)?:\/\//);
   });
 
@@ -88,7 +89,10 @@ describe("release pipeline", () => {
     }
     // The Vercel token set is the only secret set the deploy job receives.
     expect([...jobBlock("deploy").matchAll(/secrets\.(\w+)/g)].map((m) => m[1]).sort()).toEqual(["VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_TOKEN"]);
-    expect([...jobBlock("migrate").matchAll(/secrets\.(\w+)/g)].map((m) => m[1])).toEqual(["DATABASE_MIGRATION_URL", "DATABASE_MIGRATION_URL"]);
+    // The migrate job holds the owner connection (preflight, migrate, seed). The Vercel secrets appear there only as a
+    // presence test (`!= ''`, a true/false), never as a value, so the preflight can stop a half-configured release.
+    const migrateSecrets = [...jobBlock("migrate").matchAll(/secrets\.(\w+)( != '')?/g)].map((m) => `${m[1]}${m[2] ?? ""}`).sort();
+    expect(migrateSecrets).toEqual(["DATABASE_MIGRATION_URL", "DATABASE_MIGRATION_URL", "DATABASE_MIGRATION_URL", "VERCEL_ORG_ID != ''", "VERCEL_PROJECT_ID != ''", "VERCEL_TOKEN != ''"]);
   });
 
   it("blocks deployment on any migrate-job failure: grants and seed are steps of the same job as the migration", () => {
@@ -114,9 +118,37 @@ describe("release pipeline", () => {
     expect(jobBlock("deploy")).not.toMatch(/needs: smoke/);
   });
 
+  it("stops before any database work, naming each missing setting, when Production is not fully configured", () => {
+    const migrate = jobBlock("migrate");
+    const firstStep = migrate.slice(migrate.indexOf("steps:"));
+    expect(firstStep).toMatch(/steps:\n\s+- name: Preflight, required settings\n/);
+    expect(firstStep.indexOf("Preflight")).toBeLessThan(firstStep.indexOf("npm ci"));
+    for (const name of ["secret:DATABASE_MIGRATION_URL", "secret:VERCEL_TOKEN", "secret:VERCEL_ORG_ID", "secret:VERCEL_PROJECT_ID", "variable:PRODUCTION_URL", "variable:PRODUCTION_DB_ENDPOINT"]) expect(migrate, name).toContain(name);
+    // Never falls back to another connection, never accepts the pooler, the runtime role or a different endpoint.
+    expect(migrate).toMatch(/\*-pooler\*/);
+    expect(migrate).toContain('"$PRODUCTION_DB_ENDPOINT".*.neon.tech');
+    expect(migrate).toContain('"$user" = "nexora_app"');
+    expect(migrate).not.toMatch(/APP_DATABASE_URL|DATABASE_URL:/);
+    // The post-deploy check always runs after a deploy, and says clearly when it fails.
+    expect(jobBlock("smoke")).not.toMatch(/vars\.PRODUCTION_URL !=/);
+    expect(jobBlock("smoke")).toContain("Post-deploy health check failed");
+  });
+
+  it("verifies pull requests with the same shared checks, with no secrets and no privileged trigger", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8").replace(/\r\n/g, "\n").replace(/^\s*#.*\n/gm, "");
+    const shared = readFileSync(".github/workflows/verify.yml", "utf8").replace(/\r\n/g, "\n").replace(/^\s*#.*\n/gm, "");
+    expect(ci).toMatch(/^on:\n  pull_request:\n    branches: \[master\]$/m);
+    expect(ci).not.toMatch(/pull_request_target|secrets\.|write|environment:/);
+    expect(ci).toContain("uses: ./.github/workflows/verify.yml");
+    expect(workflow).toMatch(/verify:\n(?:\s+if: .+\n)?\s+uses: \.\/\.github\/workflows\/verify\.yml/);
+    for (const command of ["npm ci", "npm run lint", "npm run typecheck", "npm run db:check", "npm test", "npm audit --omit=dev --audit-level=high"]) expect(shared, command).toContain(command);
+    expect(shared).not.toMatch(/secrets\./);
+    for (const file of [ci, shared]) for (const match of file.matchAll(/^\s+- uses: (\S+)(.*)$/gm)) expect(match[1], match[0]).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+  });
+
   it("documents the one-time GitHub setup and the rollback rules", () => {
     const deployment = readFileSync("docs/deployment.md", "utf8").replace(/\r\n/g, "\n");
-    for (const phrase of ["DATABASE_MIGRATION_URL", "VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "PRODUCTION_URL", "Instant Rollback", "APP_DATABASE_URL"]) {
+    for (const phrase of ["DATABASE_MIGRATION_URL", "VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "PRODUCTION_URL", "PRODUCTION_DB_ENDPOINT", "Instant Rollback", "APP_DATABASE_URL"]) {
       expect(deployment, phrase).toContain(phrase);
     }
     expect(deployment).toMatch(/Rollback and promotion rules/);

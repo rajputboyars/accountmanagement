@@ -8,13 +8,13 @@ import { PageContainer, PageIntro } from "@/components/nexora/page-container";
 import { ProtectedPage } from "@/components/nexora/protected-page";
 import { SectionCard } from "@/components/nexora/section-card";
 import { listGodowns } from "@/modules/inventory";
-import { isOwnerPinSet, listStaff } from "@/modules/identity";
+import { isOwnerPinSet, listMySessions, listStaff } from "@/modules/identity";
 import { checkPagePermission } from "@/server/auth";
 import { getBusinessSettings, loadStaffLimits } from "@/modules/settings";
 import { getT } from "@/server/i18n";
 import { GodownSettings } from "@/components/inventory/godown-settings";
 import { GstForm, InvoiceForm, ProfileForm, StaffLimitsForm } from "./business-forms";
-import { AddStaffForm, PinForm, RevokeAccessButton, StaffActiveToggle, StaffRoleForm } from "./settings-forms";
+import { AddStaffForm, PinForm, RevokeAccessButton, SessionList, StaffActiveToggle, StaffRoleForm } from "./settings-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getT();
@@ -34,7 +34,8 @@ export default function SettingsPage() {
 
 async function SettingsContent() {
   const { session, allowed: canManageStaff } = await checkPagePermission("staff.manage");
-  const [staff, pinSet, business] = await Promise.all([canManageStaff ? listStaff(session) : Promise.resolve([]), isOwnerPinSet(session), getBusinessSettings(session)]);
+  const [staff, pinSet, business, mySessions] = await Promise.all([canManageStaff ? listStaff(session) : Promise.resolve([]), isOwnerPinSet(session), getBusinessSettings(session), listMySessions(session)]);
+  const when = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
   const isOwner = session.role === "owner";
   const t = await getT();
   const staffLimits = business.canEdit ? await loadStaffLimits(session.shopId) : null;
@@ -178,6 +179,12 @@ async function SettingsContent() {
         ) : (
           <p className="text-sm text-muted-foreground">{t("settings.pinOwnerOnly")}</p>
         )}
+      </SectionCard>
+
+      <SectionCard title={t("sessions.title")} description={t("sessions.help")}>
+        <SessionList
+          sessions={mySessions.map((row) => ({ id: row.id, current: row.current, signedInAt: when.format(row.signedInAt), expiresAt: when.format(row.expiresAt) }))}
+        />
       </SectionCard>
 
       <SectionCard title={t("settings.later")} description={t("settings.laterHelp")}>

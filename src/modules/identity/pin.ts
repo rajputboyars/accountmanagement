@@ -4,7 +4,7 @@ import { countRecentFailures, recordAudit } from "@/modules/audit";
 import { getDb, withTransaction } from "@/server/db";
 import { ConflictError, ForbiddenError, RateLimitedError, ValidationError } from "@/server/errors";
 import type { SessionContext } from "./sessions";
-import { users } from "./schema";
+import { sessions, users } from "./schema";
 
 /** OWASP-recommended Argon2id parameters (19 MiB, 2 iterations, 1 lane). */
 // Algorithm is an ambient const enum (not importable under isolatedModules); 2 = Argon2id.
@@ -39,10 +39,45 @@ export async function isOwnerPinSet(session: Pick<SessionContext, "shopId">): Pr
   return owner?.pinSet === true;
 }
 
-/** Owner only: sets or replaces the approval PIN. Only the Argon2id hash is stored. */
-export async function setOwnerPin(session: SessionContext, pin: string): Promise<void> {
+/** A PIN can be replaced without the old one only in the first minutes after signing in with a fresh code (the "forgot my PIN" path). */
+export const PIN_RESET_FRESH_SESSION_SECONDS = 10 * 60;
+
+/** The optional `ownerPin` an action form sends along with a sensitive request. Anything that is not a string is ignored. */
+export function readOwnerPin(input: unknown): string | undefined {
+  const value = typeof input === "object" && input !== null ? (input as { ownerPin?: unknown }).ownerPin : undefined;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * Step-up for irreversible actions (cancel a bill, reverse a payment, reopen a day, change staff). When the
+ * owner has set an approval PIN, it is required every time, whoever performs the action, and is checked with the
+ * same lockout as every other PIN entry. When no PIN is set there is nothing to check (Settings asks the owner to
+ * set one). Call it BEFORE the action's own transaction: a wrong PIN is audited and committed on its own.
+ */
+export async function requireOwnerPinIfSet(session: Pick<SessionContext, "shopId" | "userId" | "role">, pin: string | undefined): Promise<void> {
+  if (!(await isOwnerPinSet(session))) return;
+  if (!pin) throw new ConflictError("PIN_REQUIRED", "Enter your owner PIN to confirm this.", { fieldErrors: { ownerPin: "Enter your PIN." } });
+  await verifyOwnerPin(session, pin);
+}
+
+async function signedInRecently(session: SessionContext): Promise<boolean> {
+  const [row] = await getDb()
+    .select({ fresh: sql<boolean>`${sessions.createdAt} > now() - make_interval(secs => ${PIN_RESET_FRESH_SESSION_SECONDS})` })
+    .from(sessions)
+    .where(eq(sessions.id, session.sessionId))
+    .limit(1);
+  return row?.fresh === true;
+}
+
+/**
+ * Owner only: sets or replaces the approval PIN. Only the Argon2id hash is stored. Replacing an existing PIN needs
+ * the current one, so a stolen session cannot take the PIN over; if it was forgotten, signing in again with a new
+ * code allows one reset.
+ */
+export async function setOwnerPin(session: SessionContext, pin: string, currentPin?: string): Promise<void> {
   if (session.role !== "owner") throw new ForbiddenError("Only the owner can set the approval PIN.");
   validatePinStrength(pin);
+  if ((await isOwnerPinSet(session)) && !(await signedInRecently(session))) await requireOwnerPinIfSet(session, currentPin);
   const pinHash = await hashPin(pin);
   await withTransaction(async (tx) => {
     const updated = await tx

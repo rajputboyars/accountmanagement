@@ -1,4 +1,4 @@
-import { getAuthEnv } from "@/server/env";
+import { getAuthEnv, isDemoMode } from "@/server/env";
 import { ConfigurationError } from "@/server/errors";
 
 /**
@@ -69,6 +69,8 @@ export class DemoOtpSender implements OtpSender {
   readonly name = "demo";
 
   async send({ code }: { phone: string; code: string }): Promise<{ displayCode: string }> {
+    // Second lock behind the env check: a code is never handed back to the browser outside an explicit demo deployment.
+    if (!isDemoMode()) throw new ConfigurationError("The demo sign-in provider is only available when DEMO_MODE=true.");
     return { displayCode: code };
   }
 }
