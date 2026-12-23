@@ -10,7 +10,7 @@ Updated 23 Dec 2026. Branch `feat/least-privilege-db-foundation`, PR #4 (open, *
 | GitHub environment secrets | `VERCEL_ORG_ID` only. **Missing:** `DATABASE_MIGRATION_URL`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` |
 | GitHub repository variables | `PRODUCTION_URL`, `PRODUCTION_DB_ENDPOINT` set |
 | `master` ruleset | Active: no deletion, no force push, pull request required (0 approvals, because the sole maintainer cannot approve their own PR; the environment reviewer is the second control), conversations resolved, check `verify / Lint, types, schema and tests` required and up to date |
-| PR CI | Runs on PR #4 (first run started on the pushed commit) |
+| PR CI | Runs on PR #4 and **fails at `npm ci`** (lockfile, see item 1); the `master` ruleset requires this check, so PR #4 cannot merge until it is green |
 | Vercel | The connector lists the team and **no projects**; the project exists (preview checks link to it) but its settings cannot be read or changed here |
 | Neon | No Neon CLI, token or console API access in this session; nothing read or changed |
 | Live demo (public GET) | Older build, demo mode with on-screen codes, health ok |
@@ -19,7 +19,7 @@ Updated 23 Dec 2026. Branch `feat/least-privilege-db-foundation`, PR #4 (open, *
 
 | # | Item | Status | Detail |
 | --- | --- | --- | --- |
-| 1 | Repository changes and PR #4 | READY | Committed and pushed (see PR #4 for the latest commit). `.claude/launch.json` was excluded. Not merged |
+| 1 | Repository changes and PR #4 | BLOCKED (one defect) | Committed and pushed; `.claude/launch.json` excluded; not merged. **The required PR check is red:** `npm ci` fails on Linux because `package-lock.json` (generated on Windows, identical on `master` and before this branch) lacks the optional `@emnapi/runtime` and `@emnapi/core` entries. Nothing ran CI before, so it was never seen. The release workflow's `verify` job would fail the same way. Fix: regenerate the lockfile on Linux (for example `docker run --rm -v "${PWD}:/w" -w /w node:22 npm install --package-lock-only --ignore-scripts`), confirm `npm ci --dry-run` passes there and on Windows, commit it. An attempt to do this from the assistant's session was denied by the session's safety check, so it was not done |
 | 2 | GitHub environment and branch protection | BLOCKED | Environment, reviewer, branch policy, variables and ruleset are in place. Three secrets cannot be created until their values exist: the migration URL needs the rotated owner credential, the token and project id need Vercel access |
 | 3 | Neon credential rotation | BLOCKED | Not performed. No Neon API access here, and a reset now would take the live demo down: its running (old) build reads the owner connection that the reset invalidates, and the replacement build cannot be deployed until the separate release approval. Needs the founder to choose the maintenance window (see actions) |
 | 4 | Production `nexora_app` role and grants | BLOCKED | Not created (no Neon access). Rehearsed on staging only. The role can be created ahead of the rotation without breaking anything |
