@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { ZodError, type ZodType } from "zod";
@@ -218,6 +219,7 @@ function parseType(value: unknown): ImportType {
 export async function previewImport(session: SessionContext, input: { type: unknown; fileName?: string; text: string }) {
   const type = parseType(input.type);
   await requireImport(session, type);
+  assertNotDemo("Importing data");
   if (new TextEncoder().encode(input.text).length > IMPORT_LIMITS.maxBytes) throw new ValidationError("The file is larger than 900 KB. Split it into smaller files.");
   let table: string[][];
   try {
@@ -300,6 +302,7 @@ function rowError(error: unknown): { duplicate: boolean; message: string } {
 export async function commitImport(session: SessionContext, jobId: string) {
   const job = await loadJob(session, jobId);
   await requireImport(session, job.type);
+  assertNotDemo("Importing data");
   if (job.status === "committed") return { ...(await getImport(session, job.id)), replayed: true };
 
   await withTransaction(async (tx) => {

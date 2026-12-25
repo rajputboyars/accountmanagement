@@ -13,7 +13,7 @@ import { newNonce, reportOnlyCsp } from "@/server/csp";
 
 /** Reachable without a session: sign-in, setup, the health check, provider webhooks and scheduled jobs (they verify
  * their own signature/secret), the CSP report endpoint and the theme script. */
-const PUBLIC_PATHS = ["/login", "/setup", "/api/health", "/api/webhooks", "/api/jobs", "/api/csp-report", "/theme-init.js"];
+const PUBLIC_PATHS = ["/login", "/setup", "/api/health", "/api/session", "/api/webhooks", "/api/jobs", "/api/csp-report", "/theme-init.js"];
 const isPublic = (pathname: string) => PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
 export function proxy(request: NextRequest) {
@@ -21,6 +21,11 @@ export function proxy(request: NextRequest) {
   const base = process.env.SESSION_COOKIE_NAME || "nx_session";
   const cookieName = process.env.NODE_ENV === "production" ? `__Host-${base}` : base;
   if (!isPublic(pathname) && !request.cookies.has(cookieName)) {
+    // A form submission (server action) without a session gets a clear "session ended" answer, not a redirect page it
+    // cannot read, which the browser would report as a network failure.
+    if (request.headers.has("next-action")) {
+      return NextResponse.json({ code: "AUTH_EXPIRED", error: "Your session has ended. Please sign in again." }, { status: 401, headers: { "cache-control": "no-store", "x-nexora-auth": "expired" } });
+    }
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (pathname.startsWith("/api/")) return NextResponse.next();

@@ -8,6 +8,9 @@ import { setOwnerPin } from "@/modules/identity";
 import { activateBusinessAccounts } from "@/modules/accounting";
 import { closeDay, getCashbook } from "@/modules/cashbook";
 import { ForbiddenError, NotFoundError, RateLimitedError } from "@/server/errors";
+import { createGodown, setGodownActive } from "@/modules/inventory";
+import { commitImport, previewImport } from "@/modules/imports";
+import { updateBusinessProfile, updateGstSettings, updateInvoiceSettings, updateStaffLimits } from "@/modules/settings";
 import { assertNotDemo } from "@/server/demo-guard";
 import { indiaDate } from "@/shared/financial-year";
 import { setupTestDatabase } from "../helpers/test-db";
@@ -114,6 +117,25 @@ describe("Explore the demo", () => {
     expect(() => assertNotDemo("x", { DEMO_MODE: "" })).not.toThrow();
     void closeDay;
     void vi;
+  });
+
+  it("keeps the shared shop's identity, GST, invoice, limits, godowns and imports read-only, and leaves trading open", async () => {
+    const { token } = await startDemoSession({ ip: "198.51.100.40" });
+    const owner = (await validateSessionToken(token))!;
+    const before = await one<{ name: string; settings: string }>(sql`select name, settings::text from shops where id = ${shopId}`);
+    await expect(updateBusinessProfile(owner, { name: "Defaced", legalName: "", address: "", phone: "", stateCode: "08", email: "", pinCode: "" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(updateGstSettings(owner, { registration: "not_registered", gstin: "", interStateSales: "", gstRatesBp: ["0"] })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(updateInvoiceSettings(owner, { invoicePrefix: "XX", startingNumber: "1", terms: "", upiId: "", bankDetails: "" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(updateStaffLimits(owner, { smallExpense: "1", returnLimit: "1" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createGodown(owner, { name: "Visitor godown" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(setGodownActive(owner, "00000000-0000-0000-0000-000000000000", false)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(previewImport(owner, { type: "products", text: "name\nX" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(commitImport(owner, "00000000-0000-0000-0000-000000000000")).rejects.toThrow();
+    const after = await one<{ name: string; settings: string }>(sql`select name, settings::text from shops where id = ${shopId}`);
+    expect(after).toEqual(before);
+    // Outside the demo the same services are not blocked by the guard (they reach their normal validation).
+    process.env.DEMO_MODE = "";
+    await expect(updateStaffLimits(owner, { smallExpense: "not-a-number", returnLimit: "1" })).rejects.not.toBeInstanceOf(ForbiddenError);
   });
 
   it("phone and code sign-in is switched off on the demo", async () => {

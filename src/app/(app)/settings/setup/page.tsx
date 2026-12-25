@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, CircleCheck, CircleDashed, Download, FileSpreadsheet } from "lucide-react";
 import { PageContainer, PageIntro } from "@/components/nexora/page-container";
 import { ProtectedPage } from "@/components/nexora/protected-page";
+import { DemoLock } from "@/components/nexora/demo-lock";
 import { SectionCard } from "@/components/nexora/section-card";
 import { Badge } from "@/components/ui/badge";
 import { IMPORT_LIMITS, EXPORT_TYPES, getOnboardingStatus, IMPORT_TYPES, listImports } from "@/modules/imports";
@@ -93,7 +94,7 @@ async function SetupContent({ searchParams }: Pick<Props, "searchParams">) {
 
       <SectionCard title={t("golive.importTitle")} description={t("golive.importHelp")}>
         <div id="import" className="flex flex-col gap-5">
-          <UploadForm types={IMPORT_TYPES.map((type) => ({ value: type, label: t(`import.type.${type}`) }))} defaultType={chosen} maxBytes={IMPORT_LIMITS.maxBytes} />
+          <DemoLock><UploadForm types={IMPORT_TYPES.map((type) => ({ value: type, label: t(`import.type.${type}`) }))} defaultType={chosen} maxBytes={IMPORT_LIMITS.maxBytes} /></DemoLock>
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
             <span className="inline-flex min-h-10 items-center font-medium text-foreground">{t("golive.templates")}</span>
             {IMPORT_TYPES.map((type) => (

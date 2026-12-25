@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageContainer, PageIntro } from "@/components/nexora/page-container";
 import { ProtectedPage } from "@/components/nexora/protected-page";
+import { DemoLock } from "@/components/nexora/demo-lock";
 import { SectionCard } from "@/components/nexora/section-card";
 import { listGodowns } from "@/modules/inventory";
 import { isOwnerPinSet, listMySessions, listStaff } from "@/modules/identity";
@@ -58,24 +59,24 @@ async function SettingsContent() {
       {business.canEdit ? (
         <>
           <SectionCard title={t("settings.business")} description={t("settings.businessHelp")}>
-            <ProfileForm profile={business.profile} />
+            <DemoLock><ProfileForm profile={business.profile} /></DemoLock>
           </SectionCard>
           {staffLimits ? (
             <SectionCard title={t("settings.limitsTitle")} description={t("settings.limitsHelp")}>
-              <StaffLimitsForm limits={staffLimits} />
+              <DemoLock><StaffLimitsForm limits={staffLimits} /></DemoLock>
             </SectionCard>
           ) : null}
           {godowns.length > 0 ? (
             <SectionCard title={t("godown.settings.title")}>
-              <GodownSettings godowns={godowns} />
+              <DemoLock><GodownSettings godowns={godowns} /></DemoLock>
             </SectionCard>
           ) : null}
           <div className="grid gap-6 xl:grid-cols-2">
             <SectionCard title={t("settings.gst")} description={t("settings.gstHelp")}>
-              <GstForm gst={business.gst} />
+              <DemoLock><GstForm gst={business.gst} /></DemoLock>
             </SectionCard>
             <SectionCard title={t("settings.invoice")} description={t("settings.invoiceHelp")}>
-              <InvoiceForm invoice={business.invoice} />
+              <DemoLock><InvoiceForm invoice={business.invoice} /></DemoLock>
             </SectionCard>
           </div>
         </>
@@ -119,7 +120,7 @@ async function SettingsContent() {
                     <TableCell data-label={t("settings.mobile")} className="tabular-nums text-muted-foreground">{member.phone}</TableCell>
                     <TableCell data-label={t("settings.role")}>
                       {member.role !== "owner" && isOwner ? (
-                        <StaffRoleForm userId={member.id} currentRole={member.role} name={member.name} />
+                        <DemoLock quiet><StaffRoleForm userId={member.id} currentRole={member.role} name={member.name} /></DemoLock>
                       ) : (
                         <Badge variant={member.role === "owner" ? "info" : "neutral"}>{t(ROLE_KEYS[member.role])}</Badge>
                       )}
@@ -130,8 +131,8 @@ async function SettingsContent() {
                     <TableCell className="pr-5 text-right">
                       {member.role !== "owner" && member.id !== session.userId ? (
                         <div className="flex items-center justify-end gap-2">
-                          <RevokeAccessButton userId={member.id} name={member.name} />
-                          <StaffActiveToggle userId={member.id} active={member.isActive} name={member.name} />
+                          <DemoLock quiet><RevokeAccessButton userId={member.id} name={member.name} /></DemoLock>
+                          <DemoLock quiet><StaffActiveToggle userId={member.id} active={member.isActive} name={member.name} /></DemoLock>
                         </div>
                       ) : null}
                     </TableCell>
@@ -144,7 +145,7 @@ async function SettingsContent() {
                 <Users className="size-4" aria-hidden="true" />
                 {t("settings.addPerson")}
               </h3>
-              <AddStaffForm />
+              <DemoLock><AddStaffForm /></DemoLock>
             </div>
           </div>
         </SectionCard>
@@ -174,7 +175,7 @@ async function SettingsContent() {
         {isOwner ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">{t("settings.pinRules")}</p>
-            <PinForm pinSet={pinSet} />
+            <DemoLock><PinForm pinSet={pinSet} /></DemoLock>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t("settings.pinOwnerOnly")}</p>
@@ -182,9 +183,9 @@ async function SettingsContent() {
       </SectionCard>
 
       <SectionCard title={t("sessions.title")} description={t("sessions.help")}>
-        <SessionList
+        <DemoLock quiet><SessionList
           sessions={mySessions.map((row) => ({ id: row.id, current: row.current, signedInAt: when.format(row.signedInAt), expiresAt: when.format(row.expiresAt) }))}
-        />
+        /></DemoLock>
       </SectionCard>
 
       <SectionCard title={t("settings.later")} description={t("settings.laterHelp")}>

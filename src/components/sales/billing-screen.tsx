@@ -1,5 +1,6 @@
 "use client";
 
+import { reportIfSessionEnded } from "@/components/nexora/session-expiry-guard";
 import { cn } from "cn";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -200,7 +201,8 @@ function BillDraft({ customers, godowns, bankAccounts, firstRun }: { customers: 
             : (result.error ?? t("billing.errorNotSaved")),
         );
       } catch {
-        setError(t("billing.errorOffline"));
+        // A vague "could not reach the server" is wrong when the sign-in simply ended; say so and go to sign-in.
+        if (!(await reportIfSessionEnded())) setError(t("billing.errorOffline"));
       } finally {
         savingRef.current = false;
       }
