@@ -52,11 +52,12 @@ Set in Netlify, scope "Functions" and "Runtime" (not "Builds": nothing in the bu
 | `DEMO_MODE` | no | `true` | Turns on Explore the demo, the banner and the demo guards |
 | `SESSION_COOKIE_NAME` | no | default | Cookie is `__Host-` prefixed in production |
 | `SETUP_TOKEN` | - | **not set** | `/setup` stays disabled; the demo shop comes from the seed |
-| `TRUSTED_PROXY_HOPS` | no | `1` unless Netlify's headers are checked otherwise | See "Proxy" below |
+| `CLIENT_IP_HEADER` | yes on Netlify | `x-nf-client-connection-ip` | Edge-set client address; see "Proxy" below |
+| `TRUSTED_PROXY_HOPS` | no | `1` | Only used when `CLIENT_IP_HEADER` is not set |
 
 Never set on the demo: `DATABASE_MIGRATION_URL` (owner credential; used only from a trusted machine to migrate and seed), `MSG91_*`, `DEMO_SEED` (a seeding-only flag), any Production value. Health expectations: `/api/health` returns 200 with `database: ok`, `migrations: current`, `config: ok`; it returns 503 `degraded` when the sign-in settings or the database are unusable (without saying which setting).
 
-Proxy: the app counts `X-Forwarded-For` from the right (`TRUSTED_PROXY_HOPS`). Confirm on the deployed site, with a forged `X-Forwarded-For` header, that the per-caller limit is not bypassed before relying on it.
+Proxy: tested on the live Netlify site, Netlify passes a client-supplied `X-Forwarded-For` through unchanged, so counting it from the right let a caller choose its own rate-limit bucket. On Netlify set `CLIENT_IP_HEADER=x-nf-client-connection-ip`; the app then uses that edge-set header first. Re-test with forged `X-Forwarded-For` and forged `x-nf-client-connection-ip` headers after any hosting change. The global limit (120 demo sessions an hour) holds either way.
 
 ## Free-tier limits and what happens at the limit
 

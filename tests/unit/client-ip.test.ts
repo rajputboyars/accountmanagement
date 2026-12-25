@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { clientIpFrom, trustedProxyHops } from "@/server/client-ip";
+import { clientIpFrom, clientIpFromRequest, trustedProxyHops } from "@/server/client-ip";
+
+describe("clientIpFromRequest", () => {
+  const headers = (values: Record<string, string>) => ({ get: (name: string) => values[name.toLowerCase()] ?? null });
+  it("prefers the edge header named by CLIENT_IP_HEADER over a forged X-Forwarded-For", () => {
+    const h = headers({ "x-nf-client-connection-ip": "198.51.100.4", "x-forwarded-for": "6.6.6.6" });
+    expect(clientIpFromRequest(h, { CLIENT_IP_HEADER: "x-nf-client-connection-ip" })).toBe("198.51.100.4");
+  });
+  it("falls back to X-Forwarded-For when the edge header is not configured or missing", () => {
+    const h = headers({ "x-forwarded-for": "1.1.1.1, 203.0.113.9" });
+    expect(clientIpFromRequest(h, {})).toBe("203.0.113.9");
+    expect(clientIpFromRequest(h, { CLIENT_IP_HEADER: "x-nf-client-connection-ip" })).toBe("203.0.113.9");
+  });
+  it("ignores an unsafe header name", () => {
+    const h = headers({ "x-forwarded-for": "203.0.113.9" });
+    expect(clientIpFromRequest(h, { CLIENT_IP_HEADER: "bad header!" })).toBe("203.0.113.9");
+  });
+});
 
 describe("clientIpFrom", () => {
   it("uses the single address a lone proxy set (Vercel-style)", () => {

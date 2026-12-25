@@ -6,7 +6,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { requestSignInCode, SignInError, signInWithCode, signOut, startDemoSession, type SignInFailure } from "@/modules/identity";
 import { isDemoMode } from "@/server/env";
 import { toActionError } from "@/server/action-result";
-import { clientIpFrom, trustedProxyHops } from "@/server/client-ip";
+import { clientIpFromRequest } from "@/server/client-ip";
 import { clearSessionCookie, homePathForRole, readSessionToken, setSessionCookie } from "@/server/auth";
 
 export type LoginState = {
@@ -36,7 +36,7 @@ export async function loginAction(previous: LoginState, formData: FormData): Pro
     try {
       // Counted from the right of x-forwarded-for (a client can forge the left side); hashed before use. See src/server/client-ip.ts.
       const requestHeaders = await headers();
-      const forwarded = clientIpFrom(requestHeaders.get("x-forwarded-for"), requestHeaders.get("x-real-ip"), trustedProxyHops());
+      const forwarded = clientIpFromRequest(requestHeaders);
       const { resendAfterSeconds, demoCode } = await requestSignInCode({ phone, ip: forwarded }, { defer: (task) => after(task) });
       return {
         step: "code",
@@ -84,7 +84,7 @@ export async function exploreDemoAction(_previous: DemoState, _formData: FormDat
   void _formData;
   try {
     const requestHeaders = await headers();
-    const forwarded = clientIpFrom(requestHeaders.get("x-forwarded-for"), requestHeaders.get("x-real-ip"), trustedProxyHops());
+    const forwarded = clientIpFromRequest(requestHeaders);
     const result = await startDemoSession({ ip: forwarded });
     await signOut(await readSessionToken());
     await setSessionCookie(result.token, result.expiresAt);

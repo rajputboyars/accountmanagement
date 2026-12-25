@@ -15,6 +15,23 @@ export function clientIpFrom(forwardedFor: string | null, realIp: string | null,
   return realIp?.trim() || undefined;
 }
 
+/**
+ * The client address for a request. When CLIENT_IP_HEADER names a header that the hosting edge always overwrites
+ * (Netlify: x-nf-client-connection-ip), that header wins, because an edge that passes X-Forwarded-For through
+ * unchanged lets a client choose its own rate-limit bucket. Otherwise the X-Forwarded-For rules above apply.
+ */
+export function clientIpFromRequest(
+  headers: { get(name: string): string | null },
+  source: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const edgeHeader = source.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (edgeHeader && /^[a-z0-9-]+$/.test(edgeHeader)) {
+    const edgeValue = headers.get(edgeHeader)?.split(",")[0]?.trim();
+    if (edgeValue) return edgeValue;
+  }
+  return clientIpFrom(headers.get("x-forwarded-for"), headers.get("x-real-ip"), trustedProxyHops(source));
+}
+
 export function trustedProxyHops(source: Record<string, string | undefined> = process.env): number {
   const value = Number(source.TRUSTED_PROXY_HOPS);
   return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 1;
