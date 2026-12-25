@@ -65,6 +65,13 @@ Proxy: tested on the live Netlify site, Netlify passes a client-supplied `X-Forw
 - Neon Free has monthly compute-hour, storage and egress allowances; compute **suspends after about five minutes of inactivity** and wakes on the next request (first request after idle is slow). When allowances run out, compute is suspended until the allowance resets.
 - Treat the demo as disposable: it may be slow after idle, unavailable at the limits, and is recreated from seed rather than repaired.
 
+## Deployment record (no secrets)
+
+- Site: `https://nexora-business-demo.netlify.app`, Netlify Free (300 credits a month; each production deploy costs about 15, so roughly 20 deploys a month). Publishes branch `release/client-readiness-2026-12-25`. Project visibility is set to Public for production; deploy previews stay private.
+- Database: standalone Neon Free project `nexora-public-demo` (organisation `nexora-demo`, AWS us-east-2, PostgreSQL 18). Separate from staging and from the historical Production database. The site connects as role `nexora_app` through the pooled host.
+- Live acceptance (Chrome, real HTTPS site): cash bill, cancellation with a separate refund, customer receipt, part-paid bill, expense, damage adjustment, goods receipt, supplier payment, reports, session expiry after 2 hours, logout, route protection, fresh-session persistence, staff guard message, and the per-caller limit with forged headers.
+- Known behaviour: anyone can edit the shared shop (business details, prices, GST settings) in the demo; reseed to reset. After the 2-hour session ends, a form submit shows "Couldn't reach the server" instead of a clear "session ended" message; reloading goes to the sign-in page.
+
 ## Moving a client to paid infrastructure
 
 1. Do not copy the demo database or its credentials. Create a new client-specific PostgreSQL database and new owner/runtime passwords in the client's own secret store.
