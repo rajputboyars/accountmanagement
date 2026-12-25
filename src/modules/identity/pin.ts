@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { hash, verify, type Algorithm } from "@node-rs/argon2";
 import { and, eq, sql } from "drizzle-orm";
 import { countRecentFailures, recordAudit } from "@/modules/audit";
@@ -75,6 +76,7 @@ async function signedInRecently(session: SessionContext): Promise<boolean> {
  * code allows one reset.
  */
 export async function setOwnerPin(session: SessionContext, pin: string, currentPin?: string): Promise<void> {
+  assertNotDemo("Setting the approval PIN");
   if (session.role !== "owner") throw new ForbiddenError("Only the owner can set the approval PIN.");
   validatePinStrength(pin);
   if ((await isOwnerPinSet(session)) && !(await signedInRecently(session))) await requireOwnerPinIfSet(session, currentPin);

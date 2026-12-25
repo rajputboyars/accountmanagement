@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit";
@@ -238,6 +239,7 @@ const startDateSchema = z.object({ coverageStartDate: z.string().refine(isRealDa
 
 /** Turn Business Accounts on. Books cover this date onward; nothing earlier is ever posted. Opening balances are entered next. */
 export async function activateBusinessAccounts(session: SessionContext, input: unknown): Promise<{ coverageStartDate: string }> {
+  assertNotDemo("Switching on Business Accounts");
   await requirePermission(session, ACCOUNTING_MANAGE);
   const data = startDateSchema.parse(input);
   // Up to tomorrow, so a shop that has already traded today can start cleanly from the next day.

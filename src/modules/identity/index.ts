@@ -3,6 +3,7 @@ export { hasPermission, loadPermissions, requirePermission } from "./authorizati
 export { getUserLanguage, setUserLanguage } from "./language";
 export { confirmGuidedTaskSaved, finishedTips, finishTip, isGuidedTaskSaved, pauseGuidedTask, setGuidedTaskStep, skipGuidedTask, startGuidedTask, taskProgress, type TaskProgress, type TaskStatus } from "./guidance";
 export { bootstrapOwner, signOut } from "./bootstrap";
+export { DEMO_OWNER_PHONE, DEMO_SESSION_TTL_SECONDS, startDemoSession } from "./demo-access";
 export {
   OTP_MAX_ATTEMPTS,
   OTP_MAX_REQUESTS_PER_HOUR,

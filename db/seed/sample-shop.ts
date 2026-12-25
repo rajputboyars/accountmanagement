@@ -131,7 +131,8 @@ async function main() {
           phone: "9000000001",
           fyStartMonth: 4,
           openingCashPaise: 500_000,
-          settings: { timezone: "Asia/Kolkata", overdueAfterDays: 30, sample: true },
+          // `demo: true` is what lets "Explore the demo" resolve to this shop: only the demo seed writes it.
+          settings: { timezone: "Asia/Kolkata", overdueAfterDays: 30, sample: true, ...(process.env.DEMO_MODE === "true" && process.env.DEMO_SEED === "true" ? { demo: true } : {}) },
         })
         .onConflictDoNothing()
         .returning({ id: schema.shops.id });

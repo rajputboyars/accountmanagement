@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "@/modules/audit";
 import { getDb, withTransaction } from "@/server/db";
@@ -33,6 +34,7 @@ export async function listMySessions(session: SessionContext): Promise<ActiveSes
 
 /** Ends one of my other sessions at once: its next request finds it revoked and is sent to sign-in. */
 export async function revokeMySession(session: SessionContext, sessionId: string): Promise<void> {
+  assertNotDemo("Ending other sign-ins");
   if (!UUID.test(sessionId)) throw new NotFoundError("That sign-in was not found.");
   if (sessionId === session.sessionId) throw new ConflictError("CURRENT_SESSION", "This is the sign-in you are using now. Use Sign out to end it.");
   await withTransaction(async (tx) => {
@@ -48,6 +50,7 @@ export async function revokeMySession(session: SessionContext, sessionId: string
 
 /** Ends every live session of mine except the one I am using. */
 export async function revokeOtherSessions(session: SessionContext): Promise<{ revoked: number }> {
+  assertNotDemo("Ending other sign-ins");
   return withTransaction(async (tx) => {
     const ended = await tx
       .update(sessions)

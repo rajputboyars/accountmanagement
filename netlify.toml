@@ -1,0 +1,9 @@
+# Public demo hosting (Netlify Free, *.netlify.app). Client installations do NOT use this file: see docs/client-deployment.md.
+# Netlify detects Next.js and installs its own runtime adapter at build time; nothing is added to package.json.
+[build]
+  command = "npm run build"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # The build must never run against a database: nothing here reads one, and no database variable is set for builds.
+  NEXT_TELEMETRY_DISABLED = "1"
