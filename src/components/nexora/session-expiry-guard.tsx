@@ -58,7 +58,7 @@ export function SessionExpiryGuard({ expiresAt, title, body, action }: { expires
 
   if (!ended) return null;
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-foreground/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-body">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-foreground/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-body">
       <div className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-border bg-card p-6 shadow-xl">
         <h2 id="session-ended-title" className="text-lg font-semibold text-foreground">{title}</h2>
         <p id="session-ended-body" className="text-sm text-muted-foreground">{body}</p>
