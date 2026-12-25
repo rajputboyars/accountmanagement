@@ -1,5 +1,7 @@
 # Deployment, backups and rollback
 
+> **Two ways to deploy.** This file describes our own Vercel + Neon deployment (demo/staging). To install Nexora on a client's own Linux server with PostgreSQL, follow [client-deployment.md](client-deployment.md): it needs no Vercel, Neon or GitHub Actions. The shared rules are identical: separate owner and runtime roles, migrations before the app starts, no demo or seed switches in client production.
+
 Hosting (handoff T1): **Vercel** (Node runtime, region `bom1` Mumbai) and **managed PostgreSQL 16** in Mumbai (`ap-south-1`). The free public demo instead runs in `sin1` (Singapore, `vercel.json`) because its free Neon database is in Singapore: keep the function region next to the database, since every page makes several database round trips. Nothing here deploys by itself: every step below is run by the owner or their developer, with their own accounts and billing.
 
 ## 1. One-time setup
@@ -224,6 +226,8 @@ Create under Settings → Rules → Rulesets → New branch ruleset. This is a r
 
 ## 11. Content Security Policy
 
+> Prompt 3 re-inspection (local production container, browser console): the report-only policy flags the static shell's own script files (no nonce) on every page, so it cannot be enforced as it stands; see PRODUCTION_READINESS_GATE.md, "CSP". The enforced minimal policy is unchanged.
+
 Status: **report-only**, not enforced.
 
 - Enforced now (in `next.config.ts`, safe on every page): `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`.
@@ -238,3 +242,15 @@ Status: **report-only**, not enforced.
 
 - `shadcn` is a build-time dependency (a CSS import) and is in `devDependencies`. The production audit (`npm audit --omit=dev`) reports 0 vulnerabilities and runs in the PR workflow at `--audit-level=high`.
 - The full `npm audit` reports 11 **moderate** advisories, all in development tooling (`drizzle-kit` and its `esbuild` chain, `testcontainers` and its `archiver`/`glob`/`minimatch` chain, and `postcss-selector-parser` through the `shadcn` CLI). None is installed at runtime. `drizzle-kit` runs in the release workflow's `migrate` job against trusted repository files only, where the esbuild advisory (a development server) does not apply. They are not fixed with `npm audit fix --force`; upgrade them deliberately when their upstream releases a compatible version.
+
+## 13. Self-hosted install summary (client servers)
+Full procedure: [client-deployment.md](client-deployment.md). In short:
+- **Prerequisites:** Linux x86-64, 2 vCPU / 4 GB / 20 GB, Docker 24+ with Compose (or Node.js 22 LTS; minimum 20.9), PostgreSQL 16 or 18 (both rehearsed), a domain with HTTPS, outbound HTTPS to the SMS API (`control.msg91.com`).
+- **Roles:** `nexora_owner` (migrations, backups) and `nexora_app` (runtime, data only). The app refuses to start on any other kind of role.
+- **Commands:** `node scripts/client-preflight.mjs deploy/.env`, then `docker compose --env-file deploy/.env -f deploy/docker-compose.client.yml build`, `up -d db`, `--profile ops run --rm migrate`, `up -d app`. Without Docker: `npm ci`, `npm run build`, `DATABASE_MIGRATION_URL=... npm run db:migrate`, `npm start` (bare-metal path **not rehearsed**).
+- **Reverse proxy:** `--profile proxy` runs Caddy (local test certificate rehearsed; public certificate not). It must forward the public Host and replace or append `X-Forwarded-For`; set `TRUSTED_PROXY_HOPS` to the exact number of proxies (default 1).
+- **Storage:** none on disk besides PostgreSQL; back up the database only (`scripts/backup.sh`).
+- **Background jobs:** none required; optional WhatsApp reminders need a once-a-minute call to `/api/jobs/whatsapp` with `CRON_SECRET`.
+- **Upgrade and rollback:** back up first, `migrate`, then swap the image; database rollback means restoring the pre-upgrade backup (data entered since is lost). Migrations 0004, 0029 and 0033 change existing data or constraints and are forward-fix only. Details: client-deployment.md section 9.
+- **Health:** `GET /api/health` returns `{"status":"ok","database":"ok","migrations":"current","config":"ok"}`; anything else means do not serve traffic.
+- **Common errors:** see the troubleshooting table in client-deployment.md (owner role in `APP_DATABASE_URL`, missing `nexora_app`, CRLF init script, HTTP sign-in with the `__Host-` cookie).

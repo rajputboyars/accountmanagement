@@ -1,4 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import { closeDay } from "@/modules/cashbook";
+import { indiaDate } from "@/shared/financial-year";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addStaffMember, hasPermission, listStaff, loadPermissions, requirePermission } from "@/modules/identity";
 import { rolePermissions } from "@/modules/identity/schema";
@@ -33,10 +35,15 @@ describe("role permissions", () => {
     ["inventory", "stock.receive", true],
     ["inventory", "billing.create", false],
     ["inventory", "customers.view", false],
-    ["manager", "day.close", true],
+    ["manager", "day.close", false],
     ["manager", "reports.view", true],
   ] as const)("%s → %s = %s", async (role, permission, expected) => {
     expect(await allowed(role, permission)).toBe(expected);
+  });
+
+  it("refuses a manager the day close while the founder has not approved it, even by a direct call", async () => {
+    const { session } = await signInAs(shop.users.manager);
+    await expect(closeDay(session, { businessDate: indiaDate(), counted: "0" })).rejects.toBeInstanceOf(ForbiddenError);
   });
 
   it("denies unknown permissions", async () => {

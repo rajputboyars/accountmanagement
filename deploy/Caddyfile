@@ -1,0 +1,10 @@
+# Reverse proxy for the Compose install. NEXORA_DOMAIN is a real domain (public certificate) or localhost (local test certificate).
+{$NEXORA_DOMAIN:localhost} {
+	encode zstd gzip
+	# Caddy sets X-Forwarded-For to the address it saw (a client-supplied value is not trusted) and forwards Host,
+	# which the app's origin check needs. One proxy in front: leave TRUSTED_PROXY_HOPS at its default of 1.
+	reverse_proxy app:3000 {
+		# A request id that also appears in the app's error log lines (requestId) and in this proxy's own log.
+		header_up X-Request-Id {http.request.uuid}
+	}
+}

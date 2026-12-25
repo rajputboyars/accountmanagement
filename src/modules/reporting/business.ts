@@ -49,7 +49,7 @@ export function profitFrom(inputs: Awaited<ReturnType<typeof profitInputs>>, pro
   return { reliable: true, grossProfitPaise: revenuePaise - costPaise, revenuePaise, costPaise };
 }
 
-/** Money summary from payment kind totals. Collections are net of receipts reversed by mistake. */
+/** Money summary from payment kind totals. Collections are net of receipts reversed by mistake, but GROSS of refunds: a cancelled or part-refunded bill keeps its payment here and the refund is its own figure (founder decision, Option B, 25 Dec 2026; tests/reports/payments-received-gross.test.ts). */
 export function moneySummary(rows: Awaited<ReturnType<typeof paymentKindTotals>>) {
   const total = (kinds: PaymentReportKind[]) => rows.filter((row) => kinds.includes(row.kind)).reduce((sum, row) => sum + row.totalPaise, 0);
   const byMethod: Record<string, number> = {};

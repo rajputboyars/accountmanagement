@@ -1,5 +1,7 @@
 # Nexora developer setup
 
+> Installing for a client on their own server? Follow [client-deployment.md](client-deployment.md); this file is the developer and operations reference.
+
 How to run Nexora locally, sign in, and run the checks. For database details see [database.md](database.md); for decisions and phases see [implementation-handoff.md](implementation-handoff.md).
 
 ## Prerequisites
@@ -30,7 +32,7 @@ It prints a random 43-character value. Use separate values for `POSTGRES_PASSWOR
 | `DATABASE_POOL_MAX` | No | 1–50, default 10 |
 | `OTP_PEPPER` | Yes | At least 32 characters |
 | `SETUP_TOKEN` | Only for first-run setup | At least 32 characters; empty = `/setup` disabled |
-| `SMS_PROVIDER` | No | `console` (default, development only) or `msg91` (placeholder) |
+| `SMS_PROVIDER` | No | `console` (default, development only; refused in production), `msg91` (real SMS, needs `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID`) or `demo` (public demo only, needs `DEMO_MODE=true`) |
 | `SESSION_COOKIE_NAME` | No | Lowercase letters and `_`, default `nx_session` |
 | `SEED_ALLOW` | Only for `db:seed` | Must be `true` to load the sample shop |
 | `POSTGRES_PASSWORD`, `NEXORA_APP_PASSWORD` | For `db:up` | Read by `docker-compose.yml` |
@@ -120,7 +122,7 @@ Removes the container but keeps the data volume.
 - `APP_DATABASE_URL` for the `nexora_app` role without DDL rights; the app fails closed without it. Migrations, grants and the demo seed run separately as the owner role, from the release workflow (`docs/deployment.md`), never inside the hosting build.
 - A unique `OTP_PEPPER` of at least 32 random characters, kept in the host's secret store.
 - `SETUP_TOKEN` set only for the first setup, then removed.
-- A real SMS provider. **Not available yet:** `SMS_PROVIDER=msg91` is a placeholder that refuses to send. Production sign-in needs an Indian DLT-registered SMS integration implementing the `OtpSender` interface in `src/modules/identity/otp-provider.ts`, with its own credentials added then.
+- A real SMS provider: `SMS_PROVIDER=msg91` with `MSG91_AUTH_KEY` and a DLT-approved `MSG91_TEMPLATE_ID` (the sender is implemented in `src/modules/identity/otp-provider.ts`). **Delivery to a real phone with the client's own DLT template is not yet verified**; test it with the owner's number before go-live.
 - The security items in "Known limitations" below resolved.
 
 ## Known limitations (authentication milestone)
@@ -132,7 +134,7 @@ Removes the container but keeps the data volume.
 | One phone number in several shops | Sign-in stops with "belongs to more than one shop"; there is no shop picker | When multi-business support is added |
 | `/setup` after setup returns HTTP 200 | The page streams a "not found" screen, but the status code is 200 because of partial prerendering. The setup form is never served again, and setup is also refused on the server | Revisit with route-level handling |
 | Sidebar is not role-aware | Every role sees every menu item. Opening a restricted page shows "You don't have access", and the server refuses the data and actions | UI polish when the modules are built |
-| MSG91 is a placeholder | No working production SMS delivery | Before production |
+| MSG91 delivery not yet proven end to end | The sender is implemented, but real delivery with the client's DLT template has not been tested | Before go-live |
 
 ## Catalog (Phase 4A) decisions and limitations
 

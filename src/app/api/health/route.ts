@@ -2,12 +2,15 @@ import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 import journal from "../../../../db/migrations/meta/_journal.json";
 import { getDb } from "@/server/db";
+import { getAuthEnv } from "@/server/env";
 import { migrationVerdict, type MigrationVerdict } from "@/server/migration-health";
 
 /**
  * Health check for the host / uptime monitor: GET /api/health → 200 only when the database answers AND its applied
  * migrations are exactly the ones this build ships; otherwise 503. No session needed (excluded from the proxy).
- * It reveals only up/down, a migration verdict and the short commit id: never the database, host, role or a count.
+ * It also checks that the sign-in settings are valid for this environment (config: "ok" | "invalid": for example SMS
+ * provider missing or not allowed in production), so a bad install fails the deploy check instead of failing at the first
+ * sign-in. It reveals only up/down, a migration verdict and the short commit id: never the database, host, role or a count.
  *
  * migrations: "current" (applied list equals this build's), "pending" (this build ships migrations the database
  * lacks), "ahead" (the database has migrations this build does not know: for example right after rolling the
@@ -26,6 +29,12 @@ export async function GET() {
   await connection(); // always run at request time, never pre-rendered at build
   let database: "ok" | "down" = "down";
   let migrations: MigrationVerdict = "unknown";
+  let config: "ok" | "invalid" = "ok";
+  try {
+    getAuthEnv(); // throws on a missing or forbidden sign-in setting; the reason stays out of this response
+  } catch {
+    config = "invalid";
+  }
   try {
     await withTimeout(getDb().execute(sql`select 1`), 3000);
     database = "ok";
@@ -39,9 +48,9 @@ export async function GET() {
   } catch {
     console.error(JSON.stringify({ level: "error", event: "health_db_down" }));
   }
-  const ok = database === "ok" && migrations === "current";
+  const ok = database === "ok" && migrations === "current" && config === "ok";
   return Response.json(
-    { status: ok ? "ok" : "degraded", database, migrations, version: (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_VERSION ?? "dev").slice(0, 12) },
+    { status: ok ? "ok" : "degraded", database, migrations, config, version: (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_VERSION ?? "dev").slice(0, 12) },
     { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }

@@ -82,4 +82,5 @@ CROSS JOIN (VALUES
   ('owner', 'cash.reconcile', true), ('manager', 'cash.reconcile', false), ('cashier', 'cash.reconcile', false), ('inventory', 'cash.reconcile', false)
 ) AS p("role", "permission", "allowed")
 ON CONFLICT ("shop_id", "role", "permission") DO NOTHING;--> statement-breakpoint
-UPDATE "role_permissions" SET "allowed" = true WHERE "role" = 'manager' AND "permission" = 'day.close' AND "allowed" = false;
+-- Removed before release: an earlier draft of this file switched day.close ON for managers who had it off. The approved spec keeps
+-- closing the day owner-only, and the data cannot tell a default from an owner choice, so no existing permission is widened here.

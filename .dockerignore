@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+.next
+.env
+.env.*
+!.env.example
+coverage
+test-results
+tests
+docs
+.claude
+*.log
+tsconfig.tsbuildinfo

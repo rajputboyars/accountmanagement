@@ -1,0 +1,84 @@
+# Reference single-server install: PostgreSQL + Nexora (+ optional Caddy HTTPS proxy: --profile proxy).
+# All values come from deploy/.env (copy deploy/env.client.example). Nothing secret is stored in this file.
+services:
+  db:
+    image: ${NEXORA_PG_IMAGE:-postgres:16-alpine} # 16 (default) and 18 are rehearsed
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nexora
+      POSTGRES_USER: nexora_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      NEXORA_APP_PASSWORD: ${NEXORA_APP_PASSWORD:?set NEXORA_APP_PASSWORD}
+    volumes:
+      - nexora-db:/var/lib/postgresql # parent folder: works for PostgreSQL 16 and 18 images
+      - ../db/docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexora_owner -d nexora"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    build: ..
+    image: nexora:${NEXORA_VERSION:-local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000" # the reverse proxy reaches it here; never expose it directly
+    environment:
+      NODE_ENV: production
+      APP_DATABASE_URL: postgresql://nexora_app:${NEXORA_APP_PASSWORD}@db:5432/nexora
+      OTP_PEPPER: ${OTP_PEPPER:?set OTP_PEPPER}
+      SMS_PROVIDER: ${SMS_PROVIDER:?set SMS_PROVIDER (msg91 for real use)}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      APP_VERSION: ${NEXORA_VERSION:-local}
+  proxy:
+    # HTTPS reverse proxy: docker compose --profile proxy up -d proxy. NEXORA_DOMAIN=localhost uses a local test certificate;
+    # a real domain gets a public certificate automatically (needs DNS pointing here and ports 80/443 open).
+    profiles: ["proxy"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "${NEXORA_HTTP_PORT:-80}:80"
+      - "${NEXORA_HTTPS_PORT:-443}:443"
+    environment:
+      NEXORA_DOMAIN: ${NEXORA_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+  backup:
+    # One-shot encrypted backup into the persistent nexora-backups volume: docker compose --profile ops run --rm backup
+    # Use a client image with the same major version as the server (NEXORA_PG_TOOLS_IMAGE).
+    profiles: ["ops"]
+    image: ${NEXORA_PG_TOOLS_IMAGE:-postgres:16}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_MIGRATION_URL: postgresql://nexora_owner:${POSTGRES_PASSWORD}@db:5432/nexora
+    volumes:
+      - ../scripts:/scripts:ro
+      - nexora-backups:/backups
+      - ${BACKUP_PASSPHRASE_HOST_FILE:-./backup-passphrase}:/run/secrets/backup_pass:ro
+    command: ["sh", "-c", "cp /run/secrets/backup_pass /tmp/pp && chmod 600 /tmp/pp && BACKUP_PASSPHRASE_FILE=/tmp/pp bash /scripts/backup.sh /backups"]
+  migrate:
+    # One-shot: docker compose --profile ops run --rm migrate   (owner connection exists only for this container)
+    profiles: ["ops"]
+    image: nexora:${NEXORA_VERSION:-local}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_MIGRATION_URL: postgresql://nexora_owner:${POSTGRES_PASSWORD}@db:5432/nexora
+    command: ["npm", "run", "db:migrate"]
+volumes:
+  nexora-db:
+  nexora-backups:
+  caddy-data:
+  caddy-config:
