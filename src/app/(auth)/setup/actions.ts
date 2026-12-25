@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect, unstable_rethrow } from "next/navigation";
-import { runFirstTimeSetup } from "@/modules/settings";
+import { runFirstTimeSetup, SETUP_DONE_PATH } from "@/modules/settings";
 import { toActionError } from "@/server/action-result";
 
 export type SetupState = {
@@ -25,5 +25,5 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
     unstable_rethrow(error);
     return { error: (await toActionError(error)).error, values };
   }
-  redirect("/login?setup=done");
+  redirect(SETUP_DONE_PATH);
 }

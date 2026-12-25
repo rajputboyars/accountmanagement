@@ -10,6 +10,10 @@ import { ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { financialYearLabel } from "@/shared/financial-year";
 import { numberSeries, shops } from "./schema";
 
+/** Where the setup form sends the new owner, and where /setup sends anyone once a shop exists. */
+export const SETUP_DONE_PATH = "/login?setup=done";
+export const SETUP_CLOSED_PATH = "/login";
+
 export const DOCUMENT_SERIES = ["INV", "CN", "RCPT", "PO", "GRN", "ADJ", "TRF", "DN", "SO", "DC"] as const;
 
 export const setupSchema = z.object({

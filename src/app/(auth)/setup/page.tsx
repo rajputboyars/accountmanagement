@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { KeyRound } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { isSetupComplete } from "@/modules/settings";
+import { isSetupComplete, SETUP_CLOSED_PATH } from "@/modules/settings";
 import { SetupForm } from "./setup-form";
 
 export const metadata: Metadata = { title: "Set up" };
@@ -26,8 +26,9 @@ export default function SetupPage() {
 
 async function SetupGate() {
   await connection(); // request-time only: never query the database while prerendering
-  // Once a shop exists, setup is gone for good.
-  if (await isSetupComplete()) notFound();
+  // Once a shop exists, setup is gone for good: the form is never rendered again, and the visitor goes to sign-in
+  // (a "page not found" screen right after a successful setup looked like a failure).
+  if (await isSetupComplete()) redirect(SETUP_CLOSED_PATH);
 
   const setupTokenConfigured = (process.env.SETUP_TOKEN ?? "").length >= 32;
   if (!setupTokenConfigured) {
