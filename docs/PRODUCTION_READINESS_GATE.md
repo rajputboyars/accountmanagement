@@ -700,3 +700,10 @@ The cut case does not close the pool by design (the process exits at once); Post
 | `tsc --noEmit`, `npm run lint` | clean |
 | `.claude/launch.json` | unchanged since 2026-12-11; still the user's uncommitted edit; excluded from every proposed commit |
 | Diff scan (97 changed or new files, excluding launch.json and generated migration meta) | only placeholders and synthetic test fixtures; no real credential; no stray files |
+
+## Correction after the first GitHub CI run (2026-12-27)
+The first Linux run of CI (pull request 5) failed 6 of 1203 tests, all in the backup path. Two causes, both invisible on the Windows Docker Desktop machine used for every earlier "passed" row in this register:
+- **Shell scripts were committed without the executable bit** (`100644`). Windows bind mounts report every file as executable, so scripts that call each other directly (`backup-cycle.sh` to `backup.sh`, `restore-drill.sh` to `verify-backup.sh`, `backup-offsite-sync.sh` to `backup-offsite.sh`) worked locally and failed with "Permission denied" on Linux. The same would have broken `scripts/deploy.sh ...` and the systemd `ExecStartPost` on a Linux clone. Fixed: all ten `scripts/*.sh` are committed `100755`.
+- **A test read a root-owned file** written by the tools container (mode 600) as the unprivileged CI user. Test fix only (the container hands the files back to the test), no change to the production file permissions.
+
+Consequence for the evidence above: the local PostgreSQL 16 and 18 results are **Windows Docker Desktop results**. They are not proof that the scripts run on Linux. Linux execution is shown only by a green GitHub Actions run (ubuntu) on this branch, and a real Linux host rehearsal remains NOT DONE.

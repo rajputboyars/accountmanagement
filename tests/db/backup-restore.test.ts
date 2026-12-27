@@ -33,7 +33,7 @@ const key = () => `k_${randomUUID().replace(/-/g, "")}`;
 function sh(script: string, env: Record<string, string> = {}) {
   const args = ["run", "--rm", "--add-host=host.docker.internal:host-gateway", "-v", `${scripts}:/scripts:ro`, "-v", `${dockerPath(work)}:/work`];
   for (const [k, v] of Object.entries(env)) args.push("-e", `${k}=${v}`);
-  args.push(image, "bash", "-c", `cp /work/pass /tmp/pp && chmod 600 /tmp/pp && export BACKUP_PASSPHRASE_FILE=/tmp/pp && ${script}`);
+  args.push(image, "bash", "-c", `cp /work/pass /tmp/pp && chmod 600 /tmp/pp && export BACKUP_PASSPHRASE_FILE=/tmp/pp && ${script}; rc=$?; chmod -R a+rwX /work 2>/dev/null; exit $rc`);
   const result = spawnSync("docker", args, { encoding: "utf8", timeout: 240_000 });
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 }
