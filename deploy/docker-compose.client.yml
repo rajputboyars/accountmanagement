@@ -4,6 +4,10 @@ services:
   db:
     image: ${NEXORA_PG_IMAGE:-postgres:16-alpine} # 16 (default) and 18 are rehearsed
     restart: unless-stopped
+    stop_grace_period: 60s # a clean PostgreSQL shutdown checkpoints first
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
     environment:
       POSTGRES_DB: nexora
       POSTGRES_USER: nexora_owner
@@ -25,9 +29,10 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:3000" # the reverse proxy reaches it here; never expose it directly
+      - "127.0.0.1:${NEXORA_APP_PORT:-3000}:3000" # the reverse proxy reaches it here; never expose it directly
     environment:
       NODE_ENV: production
+      APP_ENV: production # fixed: a client install is never demo, staging or development
       APP_DATABASE_URL: postgresql://nexora_app:${NEXORA_APP_PASSWORD}@db:5432/nexora
       OTP_PEPPER: ${OTP_PEPPER:?set OTP_PEPPER}
       SMS_PROVIDER: ${SMS_PROVIDER:?set SMS_PROVIDER (msg91 for real use)}
@@ -35,6 +40,28 @@ services:
       MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
       SETUP_TOKEN: ${SETUP_TOKEN:-}
       APP_VERSION: ${NEXORA_VERSION:-local}
+      # Seconds-bounded drain on `docker stop`: active requests get this long (ms, max 25000) before they are cut; stop_grace_period below must be longer.
+      SHUTDOWN_TIMEOUT_MS: ${SHUTDOWN_TIMEOUT_MS:-20000}
+      # Scheduler and monitor secret (32+ characters): /api/jobs/whatsapp and /api/ops/status are closed without it.
+      CRON_SECRET: ${CRON_SECRET:-}
+      # Client address for per-caller rate limits (sign-in, setup). Default: one trusted proxy (the bundled Caddy). Set TRUSTED_PROXY_HOPS=2
+      # when a CDN sits in front of Caddy, or CLIENT_IP_HEADER to a header the edge always overwrites (see docs/client-deployment.md).
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      # Optional WhatsApp reminders: leave WHATSAPP_PROVIDER empty for manual sharing only.
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_TEMPLATE_NAME: ${WHATSAPP_TEMPLATE_NAME:-}
+    # PID 1 is a proper init so SIGTERM reaches scripts/serve.mjs: it stops accepting, drains active requests for up to SHUTDOWN_TIMEOUT_MS,
+    # closes the database pool, then exits 0 (1 if requests had to be cut). docker stop waits stop_grace_period, then kills.
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "10" }
   proxy:
     # HTTPS reverse proxy: docker compose --profile proxy up -d proxy. NEXORA_DOMAIN=localhost uses a local test certificate;
     # a real domain gets a public certificate automatically (needs DNS pointing here and ports 80/443 open).
@@ -53,7 +80,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
   backup:
-    # One-shot encrypted backup into the persistent nexora-backups volume: docker compose --profile ops run --rm backup
+    # One scheduled run: backup, verify, retention, status file. docker compose --profile ops run --rm backup
+    # Add RESTORE_DRILL=1 for a weekly restore proof. Off-server copy: see docs/client-deployment.md section 7 (the client's destination).
     # Use a client image with the same major version as the server (NEXORA_PG_TOOLS_IMAGE).
     profiles: ["ops"]
     image: ${NEXORA_PG_TOOLS_IMAGE:-postgres:16}
@@ -62,11 +90,14 @@ services:
         condition: service_healthy
     environment:
       DATABASE_MIGRATION_URL: postgresql://nexora_owner:${POSTGRES_PASSWORD}@db:5432/nexora
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
+      RESTORE_DRILL: ${RESTORE_DRILL:-}
     volumes:
       - ../scripts:/scripts:ro
       - nexora-backups:/backups
       - ${BACKUP_PASSPHRASE_HOST_FILE:-./backup-passphrase}:/run/secrets/backup_pass:ro
-    command: ["sh", "-c", "cp /run/secrets/backup_pass /tmp/pp && chmod 600 /tmp/pp && BACKUP_PASSPHRASE_FILE=/tmp/pp bash /scripts/backup.sh /backups"]
+    command: ["sh", "-c", "cp /run/secrets/backup_pass /tmp/pp && chmod 600 /tmp/pp && BACKUP_PASSPHRASE_FILE=/tmp/pp bash /scripts/backup-cycle.sh /backups"]
   migrate:
     # One-shot: docker compose --profile ops run --rm migrate   (owner connection exists only for this container)
     profiles: ["ops"]

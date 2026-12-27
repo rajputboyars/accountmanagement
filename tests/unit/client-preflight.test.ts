@@ -14,6 +14,7 @@ const good: Record<string, string> = {
   SMS_PROVIDER: "msg91",
   MSG91_AUTH_KEY: "kL9mN8bV7cX6zA5sD4fG3hJ2qW1eR0tY",
   MSG91_TEMPLATE_ID: "tplsynthetic",
+  CRON_SECRET: "Mn8Bv7Cx6Zl5Kj4Hg3Fd2Sa1Pq0Wo9Ei8Ru7Ty6",
   NEXORA_DOMAIN: "shop.realclient.in",
   BACKUP_PASSPHRASE_HOST_FILE: "/root/.nexora-backup-pass",
 };
@@ -42,7 +43,13 @@ describe("client preflight", () => {
     ["a secret reused as the OTP pepper", () => run({ OTP_PEPPER: good.POSTGRES_PASSWORD! }).code],
     ["a repetitive secret", () => run({ OTP_PEPPER: "a".repeat(40) }).code],
     ["a localhost or example domain", () => run({ NEXORA_DOMAIN: "localhost" }).code],
+    ["a missing CRON_SECRET", () => run({ CRON_SECRET: null }).code],
+    ["a CRON_SECRET reused from the OTP pepper", () => run({ CRON_SECRET: good.OTP_PEPPER! }).code],
+    ["WhatsApp meta without its credentials", () => run({ WHATSAPP_PROVIDER: "meta" }).code],
+    ["an unknown WhatsApp provider", () => run({ WHATSAPP_PROVIDER: "twilio" }).code],
     ["no backup passphrase file", () => run({ BACKUP_PASSPHRASE_HOST_FILE: null }).code],
+    ["a database password with a character that breaks a URL (base64 slash)", () => run({ POSTGRES_PASSWORD: "Ab3dEf6hIj9lMn2pQr5tUv8xYz/0123456789" }).code],
+    ["an app database password with @", () => run({ NEXORA_APP_PASSWORD: "Ab3dEf6hIj9lMn2pQr5tUv8xYz@0123456789" }).code],
     ["the owner connection in the runtime file", () => run({ DATABASE_MIGRATION_URL: "postgresql://x" }).code],
   ])("refuses %s", (_name, exec) => {
     expect(exec()).toBe(1);
@@ -51,5 +58,14 @@ describe("client preflight", () => {
     const text = readFileSync("deploy/env.client.example", "utf8");
     expect(text).toMatch(/CHANGE_ME/);
     expect(text).not.toMatch(/postgres(ql)?:\/\/[^\s]+:[^\s@]{6,}@/);
+  });
+});
+
+describe("client preflight: environment class", () => {
+  it("refuses a non-production APP_ENV and a weak CRON_SECRET, accepts APP_ENV=production", () => {
+    expect(run({ APP_ENV: "demo" }).out).toMatch(/APP_ENV must be production/);
+    expect(run({ APP_ENV: "staging" }).code).toBe(1);
+    expect(run({ CRON_SECRET: "short" }).out).toMatch(/CRON_SECRET/);
+    expect(run({ APP_ENV: "production" }).code).toBe(0);
   });
 });

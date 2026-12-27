@@ -42,3 +42,8 @@ yarn-error.log*
 next-env.d.ts
 
 .claude/skills/ui-ux-pro-max/
+# per-client deployment state and secrets (never committed)
+deploy/.deploy-state
+deploy/.deploy-lock-*
+deploy/.previous-version
+deploy/backup-passphrase

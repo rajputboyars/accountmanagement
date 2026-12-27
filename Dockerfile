@@ -12,4 +12,5 @@ COPY --chown=node:node . .
 RUN npm run build
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["npm", "start"]
+# scripts/serve.mjs starts the same Next.js app and drains requests on SIGTERM (bounded by SHUTDOWN_TIMEOUT_MS); `next start` also drains but has no upper bound, exits 143 and never closes the database pool.
+CMD ["node", "scripts/serve.mjs"]

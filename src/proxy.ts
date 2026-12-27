@@ -13,7 +13,7 @@ import { newNonce, reportOnlyCsp } from "@/server/csp";
 
 /** Reachable without a session: sign-in, setup, the health check, provider webhooks and scheduled jobs (they verify
  * their own signature/secret), the CSP report endpoint and the theme script. */
-const PUBLIC_PATHS = ["/login", "/setup", "/api/health", "/api/session", "/api/webhooks", "/api/jobs", "/api/csp-report", "/theme-init.js"];
+const PUBLIC_PATHS = ["/login", "/setup", "/api/health", "/api/session", "/api/webhooks", "/api/jobs", "/api/ops", "/api/csp-report", "/theme-init.js"];
 const isPublic = (pathname: string) => PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
 export function proxy(request: NextRequest) {
