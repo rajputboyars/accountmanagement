@@ -15,6 +15,7 @@ export {
   signInWithCode,
   type SignInFailure,
 } from "./otp";
+export { checkSetupToken, SETUP_IP_WINDOW_MINUTES, SETUP_MAX_WRONG_GLOBAL, SETUP_MAX_WRONG_PER_IP } from "./setup-limit";
 export { ConsoleOtpSender, getOtpSender, maskPhone, type OtpSender } from "./otp-provider";
 export { hashPin, isOwnerPinSet, PIN_LOCKOUT_SECONDS, PIN_MAX_FAILURES, readOwnerPin, requireOwnerPinIfSet, setOwnerPin, validatePinStrength, verifyOwnerPin } from "./pin";
 export { listMySessions, revokeMySession, revokeOtherSessions, type ActiveSession } from "./session-admin";

@@ -4,6 +4,8 @@
  * (which rule, which kind of resource, the page PATH without its query) and writes one JSON line. It always answers
  * 204, never echoes anything, and a malformed report is dropped silently.
  */
+import { readBoundedText } from "@/server/bounded-body";
+
 const MAX_BYTES = 8 * 1024;
 
 /** One log line per distinct violation per process per 10 minutes: a page load reports every un-nonced script of the
@@ -41,8 +43,8 @@ const originOf = (value: unknown): string | null => {
 
 export async function POST(request: Request) {
   try {
-    const text = await request.text();
-    if (text.length <= MAX_BYTES) {
+    const text = await readBoundedText(request, MAX_BYTES);
+    if (text !== null) {
       const parsed = JSON.parse(text) as unknown;
       const first = (Array.isArray(parsed) ? parsed[0] : parsed) as Record<string, unknown> | undefined;
       const report = (first?.["csp-report"] ?? first?.body ?? first) as Record<string, unknown> | undefined;

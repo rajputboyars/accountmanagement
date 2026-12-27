@@ -2,7 +2,7 @@ import { count, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit";
 import { seedDefaultUnits } from "@/modules/catalog";
-import { bootstrapOwner, phoneSchema } from "@/modules/identity";
+import { bootstrapOwner, checkSetupToken, phoneSchema } from "@/modules/identity";
 import { getDb, withTransaction } from "@/server/db";
 import { safeEqual } from "@/server/crypto";
 import { getAuthEnv } from "@/server/env";
@@ -44,11 +44,14 @@ export async function isSetupComplete(): Promise<boolean> {
  * A transaction-scoped advisory lock makes concurrent attempts run one at a time, so exactly one
  * shop can ever be created this way.
  */
-export async function runFirstTimeSetup(input: SetupInput, now: Date = new Date()): Promise<{ shopId: string; ownerId: string }> {
+export async function runFirstTimeSetup(input: SetupInput & { ip?: string | null }, now: Date = new Date()): Promise<{ shopId: string; ownerId: string }> {
   const configuredToken = getAuthEnv().SETUP_TOKEN;
   if (!configuredToken) throw new NotFoundError("Setup is not enabled on this server.");
   const data = setupSchema.parse(input);
-  if (!safeEqual(data.setupToken, configuredToken)) throw new ForbiddenError("The setup token is not correct.");
+  // Wrong guesses are limited per caller and overall (src/modules/identity/setup-limit.ts). The limit, the comparison and the count run
+  // in one locked transaction: a blocked caller learns nothing about a guess, parallel guesses cannot slip past the count, and only
+  // wrong tokens count, so a correct first attempt is never refused.
+  if (!(await checkSetupToken(input.ip, () => safeEqual(data.setupToken, configuredToken)))) throw new ForbiddenError("The setup token is not correct.");
 
   return withTransaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('nexora:first-run-setup'))`);

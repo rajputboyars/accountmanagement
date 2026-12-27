@@ -2,12 +2,23 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { POST as reportCsp } from "@/app/api/csp-report/route";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
-import { ENFORCED_CSP, newNonce, reportOnlyCsp } from "@/server/csp";
+import { enforcedCsp, newNonce, reportOnlyCsp } from "@/server/csp";
 
 describe("content security policy", () => {
-  it("enforces only the directives that cannot break a page", () => {
-    expect(ENFORCED_CSP).toBe("object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
-    expect(ENFORCED_CSP).not.toMatch(/script-src|default-src|style-src/);
+  it("enforces an origin allowlist for every resource type: nothing loads from, or connects to, another origin", () => {
+    const policy = enforcedCsp(false);
+    for (const directive of ["default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "report-uri /api/csp-report"]) expect(policy).toContain(directive);
+    expect(policy).not.toMatch(/\*|https?:|unsafe-eval|nonce-|strict-dynamic/); // no host wildcard or third-party origin; eval only in dev
+    expect(enforcedCsp(true)).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+  });
+
+  it("is sent on every response from next.config.ts, and the strict nonce policy is still report-only, never enforced", async () => {
+    const { securityHeaders } = await import("@/server/security-headers");
+    const production = securityHeaders(true);
+    expect(production.find((h) => h.key === "Content-Security-Policy")?.value).toBe(enforcedCsp(false));
+    expect(securityHeaders(false).find((h) => h.key === "Content-Security-Policy")?.value).toContain("'unsafe-eval'");
+    expect(readFileSync("src/proxy.ts", "utf8")).toMatch(/Content-Security-Policy-Report-Only/);
+    expect(readFileSync("src/proxy.ts", "utf8")).not.toMatch(/set\("Content-Security-Policy"/);
   });
 
   it("builds the report-only policy with the request's nonce, no wildcard and no unsafe-eval in production", () => {

@@ -1,8 +1,10 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { runFirstTimeSetup, SETUP_DONE_PATH } from "@/modules/settings";
 import { toActionError } from "@/server/action-result";
+import { clientIpFromRequest } from "@/server/client-ip";
 
 export type SetupState = {
   error?: string;
@@ -20,7 +22,7 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
     ownerPhone: field("ownerPhone").replace(/\D/g, "").slice(-10),
   };
   try {
-    await runFirstTimeSetup({ ...values, setupToken: String(formData.get("setupToken") ?? "") });
+    await runFirstTimeSetup({ ...values, setupToken: String(formData.get("setupToken") ?? ""), ip: clientIpFromRequest(await headers()) ?? null });
   } catch (error) {
     unstable_rethrow(error);
     return { error: (await toActionError(error)).error, values };
