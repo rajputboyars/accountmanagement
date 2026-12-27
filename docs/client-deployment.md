@@ -23,9 +23,11 @@ Two PostgreSQL roles, never merged:
 
 **Credentials rule.** A historical Production owner password was exposed in local Git history and is treated as compromised. Never reuse it, or any value from our staging, demo or rehearsal environments, for a client. A client gets a brand-new database, a brand-new owner password and a brand-new runtime password created at install time and held only in the client's secret store (the preflight refuses repeated or equal secrets but cannot recognise an old one: that is a human check). The runtime application never receives the owner credential: it exists only in the one-shot `migrate` and `backup` containers.
 
-Generate every secret with `openssl rand -base64 32`. Keep them in `deploy/.env` (mode 600). Never commit it, never paste it into chat or tickets.
+Generate every secret with `openssl rand -hex 32` (or `npm run secret`). Do not use `-base64`: its `/` and `+` characters break the database URLs the two database passwords are placed in, and the preflight refuses them. Keep them in `deploy/.env` (mode 600). Never commit it, never paste it into chat or tickets.
 
 ## 3. Install (reference: Docker Compose, one server)
+
+**Automated path (recommended; rehearsed):** `scripts/deploy.sh install --env deploy/.env` runs the preflight, builds the image, creates the database, migrates, starts the app, waits for health and runs `scripts/smoke-test.mjs`; it stops at the first failure and writes the result to `deploy/.deploy-state`. Upgrades and rollbacks: `scripts/deploy.sh upgrade|rollback` (section 9). Provisioning a new client from scratch, with the isolation rules: `docs/client-provisioning.md`. The manual steps below are what the script does.
 
 ```bash
 git clone <your Nexora source or release archive> nexora && cd nexora
@@ -63,12 +65,18 @@ Build time: none. The image contains no configuration; all values are read when 
 | `DATABASE_MIGRATION_URL` | For migrate, grants, backup | Yes | Ops only | `postgresql://nexora_owner:<pw>@db:5432/nexora` | Owner connection. Never in the runtime environment (the app rejects the same role as `APP_DATABASE_URL`) |
 | `DATABASE_POOL_MAX` | No | No | Runtime | `10` | Connections per process, 1 to 50 |
 | `DATABASE_POOLER` | No | No | Runtime | `transaction` | Set only behind a transaction-mode pooler (PgBouncer); hosts containing `-pooler.` are detected automatically |
+| `APP_ENV` | No | No | Runtime | `production` | Kind of installation (see `docs/environments.md`). The Compose file fixes it to `production`; the preflight refuses any other value. Production refuses `DEMO_MODE`, `DEMO_SEED`, `SEED_ALLOW` and any SMS provider but `msg91`, and the server will not start with a wrong mix |
+| `CRON_SECRET` | Yes (the preflight requires it) | Yes | Runtime | 32+ random chars, distinct from every other secret | Bearer token for `POST /api/jobs/whatsapp` and `GET /api/ops/status`; both routes stay closed without it |
+| `SHUTDOWN_TIMEOUT_MS` | No (20000) | No | Runtime | 1000 to 25000 | How long active requests may finish during a stop (section 9) |
+| `BACKUP_OFFSITE_DEST` | Strongly | No | Backup job | `backupuser@host:/srv/nexora-backups` | Where the encrypted backup pair is copied outside this server (folder or `user@host:/folder`). Without it the cycle reports `ok-local-only` |
+| `BACKUP_RETENTION_DAYS`, `BACKUP_KEEP_MIN` | No | No | Backup job | `30`, `7` | Keep backups newer than the days, never fewer than the newest N (see `docs/backup-recovery.md`) |
 | `OTP_PEPPER` | Yes | Yes | Runtime | 32+ random chars | Hashes sign-in codes. Changing it invalidates codes in flight |
 | `SMS_PROVIDER` | Yes | No | Runtime | `msg91` | Must be `msg91` in a client install. `console` is refused in production; `demo` is for public demos |
 | `MSG91_AUTH_KEY` | With msg91 | Yes | Runtime | client's key | MSG91 account key |
 | `MSG91_TEMPLATE_ID` | With msg91 | No | Runtime | client's template id | DLT-approved OTP template |
 | `MSG91_OTP_VARIABLE` | No | No | Runtime | `otp` | Template variable name |
-| `SETUP_TOKEN` | First start only | Yes | Runtime | 32+ random chars | Enables `/setup`; remove afterwards |
+| `SETUP_TOKEN` | First start only | Yes | Runtime | 32+ random chars | Enables `/setup`; remove afterwards. Wrong tokens are limited: 5 per address per 15 minutes and 60 per hour for the whole server (a correct token is never counted) |
+| `CLIENT_IP_HEADER` | No | No | Runtime | empty | A header your edge always overwrites with the real client address (passed to the app by Compose); overrides the hop count |
 | `TRUSTED_PROXY_HOPS` | No | No | Runtime | `1` | Number of trusted reverse proxies in front of the app (1 to 5, default 1). The per-IP sign-in-code rate limit reads `X-Forwarded-For` from the right, so forged left-hand entries are ignored. Use 2 for a CDN plus a proxy. **Set it to the exact number of proxies:** a larger number lets a client choose which entry is read |
 | `SESSION_COOKIE_NAME` | No | No | Runtime | `nx_session` | In production the cookie is `__Host-<name>` (needs HTTPS) |
 | `NODE_ENV` | Yes | No | Runtime | `production` | Set by the image |
@@ -97,27 +105,30 @@ Point the domain's DNS A record at the server first. HTTPS is required: the prod
 
 - No file storage: the app writes nothing to disk (verified by source search). Imports are processed in memory; exports stream.
 - Scheduled tasks: only WhatsApp reminders need one. If used, call every minute from the host:
-  `* * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/jobs/whatsapp` (**not rehearsed**).
+  `* * * * * curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/jobs/whatsapp` (the route and its secret check are tested; the host cron entry itself is **not rehearsed**).
 - There is no other cron, queue or webhook dependency. WhatsApp inbound webhook (`/api/webhooks/whatsapp`) is only needed with WhatsApp.
 
 ## 7. Backup and restore
 
-Backups are encrypted as they are written (the dump is piped into `gpg`; no plaintext file is created). Run as the database owner, on the schedule the client chooses (at least daily), and copy the `.gpg` and `.sha256` files off the server.
+Full plan, retention, recovery steps, objectives and responsibilities: **`docs/backup-recovery.md`**. Summary of the commands:
+
+Backups are encrypted as they are written (the dump is piped into `gpg`; no plaintext file is created). The scheduled cycle `scripts/backup-cycle.sh` backs up, verifies, copies the pair off the server, applies retention and writes `last-backup.status`:
 
 ```bash
 # passphrase in a file only root can read; store a second copy of the passphrase offline
 export BACKUP_PASSPHRASE_FILE=/root/.nexora-backup-pass
-export DATABASE_MIGRATION_URL='postgresql://nexora_owner:<pw>@127.0.0.1:5432/nexora'   # expose the db port locally for this, or run inside the network
-scripts/backup.sh /var/backups/nexora
+export DATABASE_MIGRATION_URL='postgresql://nexora_owner:<pw>@127.0.0.1:5432/nexora'
+export BACKUP_OFFSITE_DEST='backupuser@backup-host:/srv/nexora-backups'   # or a mounted remote folder; unset = "ok-local-only"
+scripts/backup-cycle.sh /var/backups/nexora
 ```
 
-With the Compose install, the one-shot `backup` service writes the encrypted pair into the persistent `nexora-backups` volume (put a long random passphrase in a file, `BACKUP_PASSPHRASE_HOST_FILE`, `chmod 600`, and keep a second copy offline):
+With the Compose install, the `backup` service runs the same cycle into the persistent `nexora-backups` volume (put a long random passphrase in `BACKUP_PASSPHRASE_HOST_FILE`, `chmod 600`, keep a second copy offline). Schedule it daily with the systemd units `deploy/nexora-backup.service` and `.timer` (or cron), and complete the off-server copy with `scripts/backup-offsite-sync.sh` on the host (see `docs/backup-recovery.md`, "Off-server copy with the Compose install"; the unit runs it for you when `BACKUP_OFFSITE_DEST` is in `deploy/.env.ops`) (the volume is on the same disk as the database):
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/docker-compose.client.yml --profile ops run --rm backup
 ```
 
-Copy the `.gpg` and `.sha256` files off the server (the volume is on the same disk as the database). Verified: the pair verifies and restores from a different folder than it was written to.
+Individual steps: `scripts/backup.sh <dir>`, `scripts/verify-backup.sh <file>` (works on a copy anywhere), `scripts/backup-offsite.sh <file>`, `scripts/backup-retention.sh <dir> [--apply]`, `scripts/restore-drill.sh <file>` (restores into a scratch database, reconciles with `scripts/verify-restore.sql`, drops it; prints `DRILL PASS` or `DRILL FAIL`).
 
 `pg_dump` must be the same major version as the server. Restore always goes into an **empty** database (never over live data):
 
@@ -125,21 +136,26 @@ Copy the `.gpg` and `.sha256` files off the server (the volume is on the same di
 createdb -h <host> -U nexora_owner nexora_restore
 DATABASE_MIGRATION_URL='postgresql://nexora_owner:<pw>@<host>:5432/nexora_restore' scripts/restore.sh /var/backups/nexora/<file>.dump.gpg
 DATABASE_MIGRATION_URL='...nexora_restore' npm run db:grants      # re-applies least-privilege grants
+psql 'postgresql://nexora_owner:<pw>@<host>:5432/nexora_restore' -v ON_ERROR_STOP=1 -f scripts/verify-restore.sql   # must print RESTORE CHECK PASSED
 ```
 
-**Failure handling (verified in the rehearsal):** `backup.sh` writes to a `.partial` file and renames it only after the encrypted archive decrypts and `pg_restore --list` reads it, so a failed run leaves no output file; it refuses a passphrase file that group or others can read, or that is missing or empty. `restore.sh` refuses a missing or mismatching `.sha256`, a non-empty target database and a wrong passphrase, and in each case leaves the target empty. Backups are AES-256 `gpg` files (no readable `PGDMP` header). The passphrase is not recoverable: keep an offline copy. Run the scripts on the host, or in a `postgres:16` container (it already has `pg_dump`, `pg_restore`, `gpg`, `bash`).
+**Failure handling (automated tests in `tests/db/backup-restore.test.ts`, PostgreSQL 16 and 18):** `backup.sh` writes to a `.partial` file and renames it only after the encrypted archive decrypts and `pg_restore --list` reads it, so a failed run leaves no output file; it refuses a passphrase file that group or others can read, or that is missing or empty. `restore.sh` refuses a missing or mismatching `.sha256`, a non-empty target database and a wrong passphrase, and in each case leaves the target empty. A damaged copy and a wrong passphrase are detected by `verify-backup.sh`. The cycle records `failed` and exits non-zero on any failed step. Backups are AES-256 `gpg` files. The passphrase is not recoverable: keep an offline copy.
 
-Roles must exist first (`nexora_app` with `LOGIN`, no other attributes); the Compose database creates them on first start. After restoring, point `APP_DATABASE_URL` at the restored database, start the app, check `/api/health`, then check balances against the ledger and stock against movements (compare `party_balances` with the view `v_party_balance` and `stock_levels` with `v_stock`; see `docs/database.md`). **Test a restore at least quarterly.** Existing `scripts/prod-backup.mjs` is a Windows-only operator tool; Linux installs use `scripts/backup.sh`.
+Roles must exist first (`nexora_app` with `LOGIN`, no other attributes); the Compose database creates them on first start. After restoring, point `APP_DATABASE_URL` at the restored database, start the app and check `/api/health`. **Test a restore at least quarterly** (`scripts/restore-drill.sh`, weekly with `RESTORE_DRILL=1` in the cycle). Existing `scripts/prod-backup.mjs` is a Windows-only operator tool; Linux installs use the scripts above.
 
 ## 8. Logging and monitoring
 
-- Logs go to stdout: `docker compose ... logs -f app`. Server errors are logged with a request id (see `src/instrumentation.ts`); log redaction of secrets was **not verified** in this review, so keep logs access-controlled. Rotate with Docker's `json-file` limits or the host's log shipper.
-- Monitor `GET /api/health` from an external uptime checker (alert on anything other than `"status":"ok"`).
+- Logs go to stdout as one JSON line per event (`src/server/log.ts`; unhandled request errors via `src/instrumentation.ts`): level, event, time, build, and flat facts only. Secret-named fields are replaced, phone numbers masked, connection strings cut from text; request bodies, headers, customer names and amounts are never logged. Verified by `tests/unit/log.test.ts` and a scan of a live install's logs for every secret value (none found). Compose rotates container logs (20 MB x 10); ship them off-server if the client wants history longer than that.
+- Monitor `GET /api/health` from an external uptime checker (alert on anything other than `"status":"ok"`). For the detailed check (reminder queue, database latency, backup age, disk) run `scripts/ops-check.sh` from cron every 10 minutes; it needs no paid service. Everything operational (checks, incidents, maintenance, demo-vs-client monitoring) is in `docs/operations-runbook.md`.
 - Watch disk space and the database volume, and the age of the latest verified backup.
 
 ## 9. Upgrade and rollback
 
-Upgrade (take and verify a backup first):
+**Upgrades and indexes:** migration 0034 adds 20 plain indexes, which block writes to their table while each builds (seconds on a small shop). Run the upgrade outside trading hours; the pre-upgrade backup is taken first.
+
+**Stopping the app (restart, upgrade, `docker stop`):** the container runs `scripts/serve.mjs`. On SIGTERM it stops accepting connections, lets active requests (including their database transactions) finish for up to `SHUTDOWN_TIMEOUT_MS` (default 20000, maximum 25000), closes the database pool and exits 0. A request still running at the limit is cut, its connection drops so PostgreSQL rolls the transaction back, and the container exits 1 (the log shows `shutdown_forced`). Docker's `stop_grace_period` (30 s) is longer than the limit, so Docker never has to kill a healthy drain. Rehearsed: a request held open during `docker stop` completed (204) and the container exited 0 in 2.4 s; a request that never finished was cut at 20.0 s and the container exited 1 (20.4 s).
+
+**Scripted upgrade (rehearsed):** set the new release tag as `NEXORA_VERSION` in `deploy/.env`, then `scripts/deploy.sh upgrade --env deploy/.env`. It refuses a bad configuration, takes and verifies a backup (aborting if that fails), builds, migrates (the running version is never touched until migration succeeds), starts the new version, waits for health and runs the smoke test. Any failure prints what failed, records it in `deploy/.deploy-state` and exits non-zero. `scripts/deploy.sh rollback` restores the previous image (application only; the database stays migrated, and health then reports `migrations: ahead`, which is expected). Manual steps (take and verify a backup first):
 
 1. `git fetch` and check out the new release tag; run `node scripts/client-preflight.mjs deploy/.env`.
 2. `docker compose ... build app`

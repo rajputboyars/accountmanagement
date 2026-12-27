@@ -29,7 +29,7 @@ Updated 23 Dec 2026. Branch `feat/least-privilege-db-foundation`, PR #4 (open, *
 | 8 | Monitoring and logging | BLOCKED | No uptime monitor, alert destination or log drain exists. Repo side ready: `/api/health` (200/503, commit id), structured error lines without secrets |
 | 9 | Backup and restore readiness | READY (drill on dummy data) / BLOCKED (real Production backup) | 2026-12-23: `scripts/prod-backup.mjs --rehearse` ran on this machine against a throwaway local PostgreSQL 18.7 holding the real migrations (34) and the synthetic sample shop. Result VERIFIED: 71 tables fingerprinted, snapshot-consistent `pg_dump -Fc` streamed into GPG AES-256 (45 KB, no plaintext file), restored into a second throwaway server, and the restore matched rows, sequences, full schema, owners and grants; party balances matched the ledger, stock matched movements, every journal balanced, append-only triggers refused updates and deletes. Temporary servers and files were removed. Not done on purpose: no Production backup of dummy data. A real encrypted Production backup (founder, with the passphrase kept safe) is still mandatory before the credential rotation and before real customer data |
 | 10 | Staging accounting reconciliation | UNVERIFIED (hosted staging) / READY (automated, real PostgreSQL) | No Neon staging access in this session, so no hosted rehearsal was run. The scenarios are exercised by the integration suites on real PostgreSQL 16 and 18 (1040 tests each): invoices and cancellation with owner PIN, purchases and goods receipts, customer receipts, supplier payments, sales returns, purchase returns, stock adjustments, cashbook, party balances = ledger, stock = movements, balanced journals, audit rows, idempotent repeats and reversals (for example `tests/accounting/workflows.test.ts`, `tests/reports/accounting-audit.test.ts`, `tests/cashbook/cash-reliability.test.ts`). No defect was found, so no code change |
-| 11 | CSP and other security items | READY / DEFERRED | CSP is **report-only**; enforcement DEFERRED (unsafe under `cacheComponents`: 14 of 23 shell scripts lack a nonce; options in `docs/deployment.md` section 11). Import limits: enforced server-side, 900 KB and 2,000 rows. CSRF: Next.js same-origin check on server actions, session cookie `httpOnly`, `sameSite=lax`, `secure` in production. OTP enumeration and timing closed. Release secret isolation tested |
+| 11 | CSP and other security items | READY / DEFERRED | CSP is **report-only**; enforcement DEFERRED (unsafe under `cacheComponents`: 14 of 23 shell scripts lack a nonce; options in `docs/deployment.md` section 11). Import limits: enforced server-side, 900 KB and 2,000 rows. CSRF: Next.js same-origin check on server actions, session cookie `httpOnly`, `sameSite=lax`, `secure` in production. OTP enumeration and timing closed. Release secret isolation tested | **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
 | 12 | Production preflight | BLOCKED | Cannot pass until items 3 to 5 exist (no role, old credential not yet proven rejected) |
 | 13 | PR #4 merge approval | BLOCKED | Separate final approval required; not given |
 | 14 | First deployment approval | BLOCKED | Separate final approval required; not given. The release workflow also cannot pass its preflight until the three missing secrets exist |
@@ -167,7 +167,7 @@ Scope: existing Vercel Preview (commit `453d221`) and Neon `nexora-staging` only
 | Money and stock integrity on shared staging | VERIFIED | 0 party-balance and 0 stock mismatches after all rehearsal writes (previous sections) |
 | Dependency vulnerabilities (production deps) | VERIFIED | `npm audit --omit=dev`: 0 low, moderate, high, critical |
 | Multi-shop isolation | VERIFIED (automated only) | `tests/identity/isolation.test.ts` and shop-scoped tests in accounting, accounts, cashbook, catalog; staging has one shop so it cannot be shown live: NOT VERIFIED live |
-| Content-Security-Policy | PARTIAL | Only a minimal policy (`object-src`, `base-uri`, `form-action`, `frame-ancestors`) is enforced; the full nonce-based policy is **report-only**. Not claimed as enforced |
+| Content-Security-Policy | PARTIAL | Only a minimal policy (`object-src`, `base-uri`, `form-action`, `frame-ancestors`) is enforced; the full nonce-based policy is **report-only**. Not claimed as enforced | **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
 | Log secret redaction | NOT VERIFIED | Not reviewed in this task |
 
 ## B. Live free-tier rehearsal evidence (Preview + Neon `nexora-staging`)
@@ -208,7 +208,7 @@ Own server and domain, DNS, TLS proxy, own MSG91 account and DLT-approved templa
 MSG91 (OTP, DLT registration, client's responsibility), optional WhatsApp Business API, a certificate authority (Let's Encrypt or the client's), optional uptime monitor. None is configured by us.
 
 ## F. Known limitations and deferred features
-Full CSP is report-only. Business Accounts not exercised on shared staging (DEFERRED). Release smoke test is only `GET /api/health` (it does not exercise a business workflow). Rollback across schema changes needs a backup restore. No log-redaction review. Dashboard gross "Payments received" wording to confirm.
+Full CSP is report-only. Business Accounts not exercised on shared staging (DEFERRED). Release smoke test is only `GET /api/health` (it does not exercise a business workflow). Rollback across schema changes needs a backup restore. No log-redaction review. Dashboard gross "Payments received" wording to confirm. **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
 
 ## G. Remaining security and business risks
 1. The previously exposed owner credential is an unresolved incident. Required remediation, in this order: (a) verify a restorable Production backup first; (b) create the Production `nexora_app` role and set the Production `APP_DATABASE_URL`; (c) rotate the owner credential in Neon and update the GitHub `DATABASE_MIGRATION_URL` secret in the same window; (d) re-run the release preflight; (e) revoke the old credential. Not done here by instruction.
@@ -259,7 +259,7 @@ Disposable Docker PostgreSQL only for destructive tests; no change to Production
 | Log and error redaction | NEW `tests/unit/request-error-log.test.ts` (2): production error log has no message, query string, cookie, authorization or connection string; one line per error; logger never throws. Other `console.*` calls reviewed: phones masked, CSP reports path-only. `db.ts` logs the idle-client error message (no credentials expected) | VERIFIED for request errors; full log review NOT done |
 | Audit append-only | Fresh install and restored DB: UPDATE and DELETE on `audit_log` and `journals` refused as `nexora_app`; 44 triggers | VERIFIED |
 | Runtime least privilege | Role attributes and 12 refused admin actions (Prompt 1); post-restore: no access before grants, access after, `CREATE TABLE` refused | VERIFIED |
-| Headers, CSP | Enforced: `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS (production). The full nonce-based CSP is **report-only, NOT enforced** | VERIFIED headers; CSP enforcement NOT achieved |
+| Headers, CSP | Enforced: `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, HSTS (production). The full nonce-based CSP is **report-only, NOT enforced** | VERIFIED headers; CSP enforcement NOT achieved | **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
 
 **C. Business acceptance.** Reused earlier staging evidence (cash and credit sale, cancellation with PIN, receipts, GRN, supplier payment, sales and purchase return, stock adjustment, day close and reopen, dashboard, reconciliation with 0 mismatches). No new workflows were run on Preview this session and the shared staging was not touched. New automated-flow evidence on disposable databases: the same mixed flow (credit and cancelled bills, receipt and reversal, return, goods receipt, supplier payment, damage adjustment, expense) run three times by two releases' code; stock 111 as expected each time, balances equal ledger sums and stock equals movements with 0 mismatches, also after upgrade and after restore. NOT VERIFIED this session: a fresh read-only reconciliation of Neon staging; purchase return, day close and accounting journals in the disposable runs. Dashboard "Payments received" is net of reversed receipts in `moneySummary`; whether cash taken on a later-cancelled bill should be netted remains a product-owner decision (unchanged).
 
@@ -306,7 +306,7 @@ New `tests/acceptance/final-reconciliation.test.ts` (Business Accounts ON, synth
 - **Previously verified and reused (not re-run in full):** sessions and cookie flags, owner PIN, deny-by-default permissions, shop scoping (automated tests only, live staging has one shop), OTP limits and enumeration resistance, audit append-only and runtime least privilege.
 - **Not done:** an automated XSS/SQL scanner, authenticated browser pass for rendered-HTML escaping, rate-limit behaviour behind a real second proxy.
 
-### CSP (client-readiness limitation: remains REPORT-ONLY)
+### CSP (client-readiness limitation: remains REPORT-ONLY) **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
 Inspected on a local production container with the browser console. Each page load reports about 12 same-site script files from `/_next/static/chunks/` plus `/theme-init.js` (no nonce on their `<script src>` tags) and two inline scripts, against `script-src 'self' 'nonce-…' 'strict-dynamic'`. Cause: the app renders a static shell (`cacheComponents`), so scripts in the shell cannot carry a per-request nonce, and `strict-dynamic` disables the `'self'` allowance. Nine inline streaming scripts per page do carry nonces. Candidates considered: (1) enforce the current policy: would block the application's own JavaScript; (2) `script-src 'self'` without nonces: the Next.js inline bootstrap and streaming scripts need nonces or hashes that vary per page; (3) `'unsafe-inline'`: rejected, it removes the protection and was not used to silence reports. A safe enforcement needs dynamic rendering for every page so every script is nonce'd (a performance and architecture change to `cacheComponents`/partial prefetching) or build-time hashing support in Next.js. Nothing was changed. **Enforced today:** `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` only.
 
 ## C. PostgreSQL 16 and 18 evidence
@@ -367,3 +367,336 @@ Founder: whether managers may close the day; Business Accounts and accountant si
 
 ## First-administrator flow fix (2026-12-25, after `cdf3370`)
 Reported: after first-owner creation the browser showed "Page not found". Traced in a disposable stack with a 40 ms page-state poller: the creation itself always went `/setup` to `/login?setup=done` (Sign in) with the owner created in one transaction; the "Page not found" was the **next visit to `/setup`**, where the guard deliberately called `notFound()`. Root cause: a post-setup refresh, back button or bookmark of `/setup` ended on a not-found screen that looks like a failed setup (and, because the page streams, with HTTP status 200). Fix: `/setup` now redirects to `/login` once a shop exists (`SETUP_CLOSED_PATH`); the action still redirects to `SETUP_DONE_PATH`. Unchanged: the token check, the advisory lock plus in-transaction check (only one shop can ever be created), no default PIN, no demo or fake SMS in production. Tests: `tests/settings/setup-flow.test.ts` (failed transaction leaves nothing and retries cleanly, owner has no PIN and no session until a real one-time-code sign-in, a second setup is refused, destinations and guard order, unauthenticated tokens rejected and the protected layout requires a session) plus the existing `tests/settings/setup.test.ts` (concurrent setups, wrong token, disabled without token, redacted audit). Browser (disposable, PostgreSQL 16 compose stack): wrong token shows an error and creates nothing; correct token goes to Sign in; revisiting `/setup` goes to `/login`; unauthenticated `/dashboard`, `/billing`, `/settings`, `/inventory`, `/reports` return 307 to `/login`; with a session minted by the real sign-in service in the disposable network (SMS cannot be delivered there), `/login` goes to `/dashboard` and `/settings` loads. Setup token not present in app logs.
+
+# Workstreams 1 and 2: environment separation and security hardening (2026-12-26, uncommitted)
+Scope: working tree on `release/client-readiness-2026-12-25` (HEAD `0af6595`). Nothing pushed, merged, deployed or rotated; no database, Netlify, Vercel or staging access; synthetic values only. Existing audit findings reused (no new broad audit); only gaps confirmed by reading the code were changed.
+
+## Workstream 1: environment separation
+| Gap found | Fix | Evidence |
+| --- | --- | --- |
+| No explicit installation kind; demo and live rules were implied by `NODE_ENV` plus `DEMO_MODE` | `APP_ENV` (development, test, demo, staging, production) with a strict derivation when unset: `DEMO_MODE=true` means demo, any other `NODE_ENV=production` server is production (`src/server/env.ts`) | `tests/unit/environments.test.ts` (derivation, an unknown label never relaxes rules) |
+| `DEMO_MODE=true` could be combined with a real SMS provider; staging/production could carry demo or seed switches | Refused at validation: demo needs `SMS_PROVIDER=demo` and vice versa; staging/production need `msg91`, refuse `DEMO_MODE`, `SEED_ALLOW`, `DEMO_SEED` (explicit `false` is fine) | same file; the live demo configuration (no `APP_ENV`) still validates |
+| `isDemoMode()` trusted `DEMO_MODE` alone | False for staging and production even if the flag leaks in; "Explore the demo" and every `assertNotDemo` guard follow it | same file |
+| Environment was validated only on first use | `register()` in `src/instrumentation.ts` validates database and sign-in settings at server start (production only, skipped during `next build`); names and reasons, never values; owner role, console/demo provider, weak secrets stop the boot | Real `next start` rehearsal: console provider and a leaked `DEMO_MODE` in `APP_ENV=production` both refused with a clear list; a valid set booted, `/api/health` `config: ok`. Unit tests of `register()` |
+| `CRON_SECRET` unvalidated | 32+ characters when set | tests |
+| Client Compose could in principle be given a wrong class | `APP_ENV: production` fixed in `deploy/docker-compose.client.yml`; preflight refuses another `APP_ENV` and a weak `CRON_SECRET`; Compose passes no demo or seed variable | `tests/unit/client-preflight.test.ts`, `environments.test.ts` |
+| Templates stale or missing | `.env.example` rewritten for SMS, `APP_ENV`, `DEMO_MODE`, client-IP and cron settings; new `deploy/env.staging.example`, `deploy/env.demo.example`; `deploy/env.client.example` notes; new `docs/environments.md` (matrix and rules); `client-deployment.md` variable table | a test fills each template's placeholders and checks it validates; no real secret in any template |
+
+## Workstream 2: security
+| Area | Result |
+| --- | --- |
+| Authentication, sessions, cookies, OTP, PIN, brute force | Reviewed from the existing audit and code: opaque hashed tokens, `__Host-` cookie, per-phone, per-IP and global limits, 5-attempt lock, owner/staff TTL, deactivated users cut off. No new defect found; not re-tested beyond the existing suites |
+| Authorization and IDOR | New source guards (`tests/security/access-surface.test.ts`): every server-action file except sign-in and setup resolves a session or permission; every API route is on a reviewed public list or reads the session; the two secret-protected routes fail closed. Existing isolation, permission and hardening suites unchanged and green |
+| Owner setup | Constant-time token compare, advisory lock, single shop, redirect after setup (existing tests). **Residual:** no attempt throttle on `/setup` token guesses (needs a 32+ character token; infeasible to guess, not changed) | **[SUPERSEDED by Prompt 5 section B: wrong `/setup` tokens are now rate limited]**
+| **Fixed:** unbounded body on unauthenticated routes | `/api/csp-report` and the WhatsApp webhook buffered the whole body before checking its size. New `src/server/bounded-body.ts` refuses on declared length and stops reading at the cap; tests prove the stream is abandoned early |
+| **Added:** security headers | `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies`, wider `Permissions-Policy`; list moved to `src/server/security-headers.ts` and pinned by a test; verified on a running production server |
+| Secrets in bundles, logs, source | No `NEXT_PUBLIC_*` anywhere; client components read no environment; nothing logs a secret-named variable (tests). Startup and health output carry names and reasons only (test with sentinel values) |
+| XSS, SQL injection | Existing `tests/security/injection-and-xss.test.ts` (Drizzle parameterisation, no HTML sinks) unchanged |
+| CSRF | `SameSite=Lax` plus the framework's Origin check (verified live earlier: forged Origin refused). Unchanged |
+| Tenant isolation | Application-level `shop_id` filtering with isolation tests; one shop per database by design (F-016 stands for shared-database SaaS) |
+| Dependencies | `npm audit --omit=dev`: **0 vulnerabilities**. `npm audit` (all): 11 moderate, all in development or test tooling (drizzle-kit's esbuild dev server, testcontainers' glob/minimatch, shadcn CLI's postcss-selector-parser); `npm audit fix` changes nothing and the rest needs `--force` major upgrades, so none applied. They do not ship in the runtime image |
+
+## Verification
+| Check | Result |
+| --- | --- |
+| New tests | 21: `environments.test.ts` (14), `access-surface.test.ts` (6), preflight (1); `public-demo.test.ts` now sets `SMS_PROVIDER=demo` with `DEMO_MODE=true` because that pairing is now the only valid demo configuration (no assertion removed) |
+| Full suite PostgreSQL 16 | 128 files, **1118/1118 passed** |
+| Full suite PostgreSQL 18 | 128 files, **1118/1118 passed** |
+| `tsc --noEmit`, `npm run lint`, `npm run db:check` | clean / clean / "Everything's fine" |
+| Production build | passed |
+| Live running-server rehearsal (local `next start`, synthetic values) | bad environments refused at start; valid one boots; headers present |
+
+## Client-only activation (unchanged by this work, still required)
+Client server and domain with DNS and a public certificate; client database and the two role passwords; client MSG91 account, sender ID and DLT-approved template (real delivery untested); off-server backup location and passphrase custody; first-administrator setup with `SETUP_TOKEN` removed afterwards; client acceptance and the owner's decision on managers closing the day; accountant sign-off for Business Accounts.
+
+## Remaining blockers and notes
+- Full CSP still report-only (architecture decision); no automated scanner or penetration test run; no `/setup` attempt throttle. **[SUPERSEDED by Prompt 5 sections B and C: `/setup` is rate limited; an origin-allowlist CSP is enforced, strict nonce CSP still report-only]**
+- The deployed public demo and staging are untouched: the demo has no `APP_ENV` (derived as demo, still valid). Optional founder action: add `APP_ENV=demo` in Netlify at the next deploy. Existing Preview/staging variables were not inspected here; if staging carries `SMS_PROVIDER` other than `msg91`/demo, the new start check will refuse it on its next deploy, so set `APP_ENV` and a valid provider there first.
+- The historical Production credential remains compromised and was not touched.
+- All of this work is uncommitted.
+
+# Workstreams 3 and 4: database readiness, backup and recovery (2026-12-26, uncommitted)
+Scope: working tree on `release/client-readiness-2026-12-25`, after the Workstream 1 and 2 changes. Disposable Testcontainers databases and disposable `postgres:16` / `postgres:18` tools containers only; synthetic data. No production, staging or demo database touched; nothing pushed, merged, deployed or rotated. Earlier evidence reused (restricted role, append-only triggers, grants inventory, concurrency suites, 2025-12 backup rehearsals); only gaps found below were changed.
+
+## Workstream 3: database
+| Check | Result |
+| --- | --- |
+| Least privilege, append-only history, grants | Already covered (`tests/db/app-privileges.test.ts`, `schema.test.ts`): runtime role plain `LOGIN`, no DDL, cannot update, delete or truncate journals, ledger, stock movements or audit, even the owner is stopped by triggers. Unchanged |
+| **Gap fixed:** foreign keys without a lookup index | 19 FK columns that reports and screens join on had no index (for example `payments.invoice_id`, `journal_lines.account_id`, `credit_notes.customer_id`, `bank_statement_lines.statement_id`, `sessions.user_id`). Forward migration **0034_fk_lookup_indexes** (generated by drizzle, `CREATE INDEX` only, schema files updated, `db:check` clean). `tests/db/structural-integrity.test.ts` now fails on any new unindexed foreign key; the remaining ones (actor columns such as `created_by`, single-shop `shop_id`, and 20 named parent-side lookups) are an explicit, reasoned list. The migration takes a short write lock per table while indexes build: run it at upgrade time, not mid-trading |
+| Exact money types | No float, real or money column; every `*_paise` column is `bigint` except `round_off_paise` (a bill's rounding, always under 100). Test added |
+| Journal balance | Enforced in the database by deferred constraint triggers (verified present; unchanged) |
+| Shop scoping | Every table has `shop_id` or a foreign-keyed parent that does; test added. **Accepted, not changed:** `audit_log`, `idempotency_keys`, `import_jobs`, and the two cache tables have `shop_id` without a foreign key to `shops` (audit rows are meant to outlive what they describe; one shop per database) |
+| Migrations ordered and documented | `tests/db/migration-recovery.test.ts`: journal contiguous, timestamps increasing, one SQL file per entry, snapshot per entry, LF endings; no migration truncates, drops or rewrites history tables (the released 0029 backfill of `godown_id` is the single, named exception) |
+| **Migration failure and recovery (induced, not read from source)** | A disposable database is migrated, then a broken extra migration (first statement creates a table, second fails) is run: the run fails, the table list and migration history are exactly as before (nothing half applied), and the real set still applies as a no-op. Re-running the real migrations changes nothing |
+| Existing installations | 0034 only adds indexes (test asserts it), so an upgrade over existing data cannot change data |
+| **Gap fixed:** connection pool could hang | `connectionTimeoutMillis` 5 s (pool exhausted or database down fails fast instead of hanging the counter), idle recycling at 30 s, TCP keep-alive; statement 10 s, lock 3 s and idle-in-transaction 30 s timeouts retained (per connection, or per transaction behind a pooler). Tests in `tests/unit/db-connection.test.ts` |
+| **Gap fixed:** demo data in a live database | `/api/health` now reports `config: invalid` (503) when a server that is not the public demo finds a shop flagged `demo` (only the demo seed writes that flag). The seed scripts and preflight already refuse production; this catches a wrongly restored or pointed database. Test in `health-config.test.ts`. Per-client isolation is by design one database, role pair and secrets per installation (Compose project); nothing is shared |
+| Concurrency | The existing race suites (double bills, last units, parallel payments, receipts, returns, adjustments, setups, sign-ins) stand. **New** `tests/acceptance/concurrency-mix.test.ts`: ten bills at once, then bills, cancellations and receipts together on one customer and product: no deadlock or serialization error, only business refusals, journals balanced, party balances equal the ledger, stock equals movements, invoice numbers gap-free |
+
+## Workstream 4: backup and recovery
+New or changed scripts (all LF, `bash`, run in the PostgreSQL tools image): `scripts/backup-cycle.sh` (backup, verify, off-server copy, optional restore drill, retention, `last-backup.status`; exit non-zero on any failed step), `verify-backup.sh`, `backup-offsite.sh`, `backup-retention.sh`, `restore-drill.sh`, `verify-restore.sql`; `backup.sh` and `restore.sh` unchanged. The Compose `backup` service now runs the cycle; systemd units `deploy/nexora-backup.service` and `.timer`; plan, retention, recovery steps, objectives and responsibilities in new `docs/backup-recovery.md`; `client-deployment.md` section 7 and variable table updated.
+
+Evidence (`tests/db/backup-restore.test.ts`, 13 tests, the real scripts in a `postgres:<major>` container against a Testcontainers server of the same major version; **passed on PostgreSQL 16 and 18**):
+- backup is AES-256 `gpg` (not a `PGDMP` header), the checksum file has no folder, no plaintext or partial file remains, no password in output; refused: missing, empty or group-readable passphrase file; a failed dump leaves no file;
+- the pair copied to another folder verifies; one damaged byte, a missing checksum and a wrong passphrase are each detected;
+- restore into a new, empty, separate database after real shop activity (product, stock, customer, two bills): a content digest of **every table** (row count and hash) and of the migration history equals the source; after `apply-app-grants.mjs` the application role can read and write data but cannot delete audit rows, update journals, truncate the ledger or create tables;
+- `verify-restore.sql` passes on the restore, and a second migrate run is a no-op; restore refuses a non-empty database and a damaged file and leaves the target empty;
+- restore drill passes and drops its scratch database; **fails on a backup whose party balances drifted from the ledger** (`party_balance_mismatches`), exits non-zero, still cleans up; it can only create and drop `nexora_drill_*` databases;
+- off-server copy is verified at the destination and refuses an unmounted destination; retention dry run changes nothing, apply removes only old named backups beyond the newest N and never other files, a stalled job keeps the newest N, bad numbers are refused;
+- the cycle with off-server copy and drill reports `ok`; with no destination it honestly reports `ok-local-only`; a failing database records `failed`, exits 1 and leaves no backup file.
+
+## Verification
+| Check | Result |
+| --- | --- |
+| New tests | 26 (backup-restore 13, migration-recovery 5, structural-integrity 5, concurrency-mix 1, db pool 1, health 1) |
+| Full suite PostgreSQL 16 | 132 files, **1144/1144 passed** |
+| Full suite PostgreSQL 18 | 132 files, **1144/1144 passed** |
+| `tsc --noEmit`, `npm run lint`, `npm run db:check`, production build | clean / clean / "Everything's fine" / passed |
+| Existing database counts in tests | migrations 34 to 35 (two assertions updated) |
+
+## Not verified here / remaining
+- **Client-only (activation tasks, not defects):** off-server destination and its credentials or ssh keys; passphrase custody and the offline copy; who monitors `last-backup.status`; retention the client wants; a second or scratch server for drills; schedule time.
+- **Not rehearsed:** the ssh/scp form of `BACKUP_OFFSITE_DEST` (only a local or mounted folder was tested); the systemd timer and the Compose `backup` service end to end on a real Linux host (the scripts they call were); a restore onto a different physical server; a bucket or NAS; backups of a database larger than the test data (timing).
+- **Not provided:** point-in-time recovery, continuous replication, automatic alerting on a failed backup (the status file and exit code exist; a monitor must read them).
+- The 20 parent-side foreign keys without an index are accepted for single-shop data volumes; revisit if a client has very large tables.
+- Everything in this section is uncommitted; migration 0034 has not met a real existing client database (additive, indexes only).
+
+# Prompt 3: business workflows and integrations
+
+## Workstream 5: workflows verified (existing suites re-run, no rule changed)
+Products, units, pricing, stock, godowns, parties and balances, sales and part payments, receipts, purchases and goods receipts, supplier payments, sales and purchase returns, cancellations (refunded payments stay in gross "Payments received", refunds reported separately), expenses, cash and bank, day close (owner-only), adjustments and movement history, reports and exports, staff, permissions and approvals, audit rows. Each already had tests for duplicates (idempotency replay), races, partial payments, cancellations and reversals. Probed on a disposable DB: zero, negative, fractional, future-dated, over-paid and switched-off-product inputs are refused with a clear message.
+
+## Gaps found and fixed
+| Gap | Fix | Evidence |
+| --- | --- | --- |
+| A return on a credit or part-paid bill could be settled as a **cash/UPI/bank refund for more than the customer paid** (a bill sold on credit refunded in cash, with the dues left standing). | `assertRefundCovered` in `src/modules/sales/returns.ts`: money back is capped at what was paid on the bill (net of refunds) or the credit the customer holds after the credit note; the rest must reduce dues. Inside the transaction, after the party lock. | `tests/sales/returns-refund-cap.test.ts` (5) |
+| A purchase return could take a **refund from a supplier we still owe**. | `src/modules/purchasing/returns.ts`: a refund is allowed only for the part above what we owe; otherwise choose credit. | `tests/purchasing/returns.test.ts` updated, `tests/banking/bank-routing.test.ts` fixture pays the supplier first |
+| WhatsApp settings were unvalidated at start; a real provider was possible in the demo. | `startupEnvProblems`: provider must be empty, `none` or `meta`; `meta` needs token and phone number id; the demo may never enable it; webhook secrets 16+ chars. `getReminderProvider` returns null in demo. | `tests/unit/integrations.test.ts` (3) |
+
+New refusal messages have Hindi and Hinglish translations (`server.refundExceedsPaid`, `server.supplierRefundExceeds`). Historical records are never edited; no approved business rule changed.
+
+## Workstream 6: integrations
+- **SMS/OTP (MSG91):** 10 s timeout, no automatic resend (deliberate: a resend can double-bill and confuse the user), masked phone in logs, console provider refused in production, demo sender only with `DEMO_MODE=true`.
+- **WhatsApp (Meta Cloud):** outbox claimed with `FOR UPDATE SKIP LOCKED`, 15 s timeout, exponential backoff to `MAX_ATTEMPTS`, rows stuck in "sending" failed as "outcome unknown" and never resent, consent re-checked before send, HMAC webhook signature, status moves forward only, unknown ids ignored (duplicate events idempotent). Internal notifications and audit rows work with no provider.
+- **PAY-006 payment-provider webhooks (O2):** none exist; guarded by a test that scans source, `package.json` and `api/webhooks` for any gateway.
+- Public demo cannot send real SMS or WhatsApp (startup check, runtime guard, test).
+
+## Client activation (not code defects)
+MSG91 account, sender ID, DLT entity and template approval, auth key; WhatsApp Business account, approved template, access token, phone number id, app secret and verify token; a scheduler calling the cron route with `CRON_SECRET`. None are in the repo; set them only in the client's secret store.
+
+## Verification
+| Check | Result |
+| --- | --- |
+| New tests | 8 (refund cap 5, integrations 3), plus 2 updated |
+| Full suite PostgreSQL 16 | 134 files, **1152/1152 passed** |
+| Full suite PostgreSQL 18 | 134 files, **1152/1152 passed** |
+| `db:check` | "Everything's fine" |
+| `tsc`, `lint`, build | clean |
+
+## Not verified / remaining
+- Real MSG91 and Meta delivery (no credentials, no real sends by design).
+- Webhook status arriving before the provider message id is stored is ignored (minor; Meta resends).
+- Everything is uncommitted.
+
+
+# Prompt 4: deployment automation, monitoring and final certification (2026-12-26, uncommitted)
+Reuses all earlier evidence; nothing deployed, pushed, merged or sent; rehearsals ran only in a disposable Docker project (`nexora-p5`, port 3100, synthetic secrets generated outside the repo, torn down with its volumes and images afterwards).
+
+## Workstream 7: deployment automation
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Repeatable install of a fresh isolated client | **DONE AND VERIFIED** | `scripts/deploy.sh install`: preflight, build, db, migrate, start, wait for health, smoke test. Rehearsed end to end in 2 min 1 s: 10/10 smoke checks. Isolation by `COMPOSE_PROJECT_NAME`, own env file, volumes, backups: `docs/client-provisioning.md` |
+| Container config, build, startup, health | **DONE AND VERIFIED** | Image builds with `npm run build`; compose app container healthy; Dockerfile `HEALTHCHECK`; non-root user; runtime container has no owner connection (checked in the running container and by `tests/unit/deploy-config.test.ts`) | **[CORRECTED by the final code review: before its fix the image contained `deploy/.env` and `deploy/backup-passphrase`; see "Final code review: blockers fixed"]**
+| Graceful shutdown | **DONE AND VERIFIED (with a limit)** | **Defect fixed:** the image ran `npm start`, and npm does not forward SIGTERM; now `node_modules/.bin/next start` with `init: true` and `stop_grace_period: 30s` (db 60 s). Measured: `docker stop` completes in 0.7 s, exit 143 (terminated by SIGTERM, not a drained exit 0), restart healthy. In-flight requests are not drained: a cut request rolls back its transaction, and idempotency keys make a retry safe (existing race and replay tests) | **[SUPERSEDED by Prompt 5 section A: `scripts/serve.mjs`, bounded drain, exit 0 or 1, pool closed; the 143 and "not drained" statements here were wrong]**
+| Config gap fixed | **DONE AND VERIFIED** | Compose did not pass `CRON_SECRET` or any WhatsApp setting to the app, so the reminder job and the new status route could never be enabled in a Compose install. Now passed through; preflight requires a distinct 32+ char `CRON_SECRET` and validates WhatsApp settings (6 new preflight cases) |
+| Migrations safe on install and upgrade | **DONE AND VERIFIED** | `migrate` runs before the new app starts and a failure aborts with the old version untouched; migrations are per-file transactions; 0034 recovery tests (Prompt 2); rehearsed rc1 to rc2 upgrade |
+| Upgrade procedure | **DONE AND VERIFIED (code path same)** | `scripts/deploy.sh upgrade`: refuses bad config, backup first (aborts if it fails), build, migrate, start, health, smoke; rehearsed OK in 1 min 16 s with a real encrypted backup. Both releases were the same code: a genuine two-release upgrade has not been rehearsed (no earlier release carries the role contract) |
+| Failed deployment is never silent | **DONE AND VERIFIED** | Rehearsed: wrong owner password aborted at the backup step with "Nothing was changed" and the app stayed on rc2 healthy; a short `CRON_SECRET` was refused by preflight; each failure exits 1 and is appended to `deploy/.deploy-state` |
+| Rollback | **DONE AND VERIFIED (application only)** | `scripts/deploy.sh rollback` put rc1 back, health ok. Database rollback = restore the pre-upgrade backup (`docs/backup-recovery.md`, restore proven in Prompt 2); additive-only caveat documented |
+| Validation and smoke scripts | **DONE AND VERIFIED** | `scripts/smoke-test.mjs` (10 checks: health incl. version, sign-in, headers, HTTPS redirect, signed-out redirect, setup closed/open, scheduler and monitor routes closed, webhook unsigned refused, no payment-gateway route, detailed status). Failure paths shown against a live install and in `tests/unit/deploy-config.test.ts` (4 tests). Bug found and fixed by the rehearsal: `/setup` returns HTTP 200 even when closed (streamed redirect), so the check reads the body |
+| Required infrastructure, DB provisioning, env vars, domains, HTTPS, secrets documented | **DONE AND VERIFIED (docs)** | `docs/client-provisioning.md`, `docs/client-deployment.md` sections 3 to 5, `deploy/env.client.example` (placeholders only; test asserts no real value) |
+| Credentials outside source control | **DONE AND VERIFIED** | `.env*`, `deploy/.deploy-state`, `deploy/.previous-version`, `deploy/backup-passphrase` ignored; secret scan of the rehearsal's logs: no secret value present |
+| Provisioning a client without touching the demo | **DONE AND VERIFIED (docs and guards)** | `docs/client-provisioning.md` section 5; client install refuses `APP_ENV` other than production and any demo switch (preflight, startup check, health) |
+| Public domain with a real certificate; real Linux host; bare-metal install; nginx | **CLIENT-SPECIFIC ACTIVATION REQUIRED** | Caddy with a local certificate was rehearsed earlier; run the provisioning steps on the client's real server and smoke-test through the real domain |
+
+## Workstream 8: monitoring and operations
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Structured logging without secrets or customer data | **DONE AND VERIFIED** | `src/server/log.ts` (JSON line, redacts sensitive keys, masks phones, cuts URLs and bearer values, never throws); OTP, action, db, health and instrumentation logs go through it; `tests/unit/log.test.ts` (3); live-install log scan found none of the six secrets |
+| Health and readiness | **DONE AND VERIFIED** | `/api/health` (database, migrations current/pending/ahead/unknown, config, demo-data guard, version); new `/api/ops/status` (CRON_SECRET only): database latency, reminder queue waiting/oldest/stuck/failed, sign-in config, integrations; `tests/security/ops-status.test.ts` (2) proves closed without the secret, names problems, leaks no phone, text or secret |
+| Critical dependencies covered | **PARTIALLY IMPLEMENTED** | Database, migrations, background reminder queue, sign-in config and backups (via `ops-check.sh`) are checked. MSG91 and Meta reachability are deliberately not probed (a probe would send traffic or cost money); failures surface as `otp_delivery_failed` and failed-reminder counts |
+| Actionable alerting without paid services | **DONE AND VERIFIED** | `scripts/ops-check.sh`: health, detailed status, backup status file age and result, disk; plain-language reasons; optional free webhook (ntfy, chat, mail gateway), de-duplicated hourly. Rehearsed healthy, stale-backup, app-down and unreachable-webhook cases. Bug fixed: an unreadable `df` no longer alerts |
+| Runbook: checks, backups, drills, incidents, recovery | **DONE AND VERIFIED (docs)** | `docs/operations-runbook.md` sections 2 to 5 (routine checks, 10-step incident procedure, honest recovery targets, restore drill) |
+| Security updates, dependency updates, DB upgrades, maintenance | **DONE AND VERIFIED (docs)** | Runbook section 6. `npm audit --omit=dev`: 0 vulnerabilities today. Major PostgreSQL upgrade is dump and restore into a new volume; not rehearsed on an existing client |
+| Handover checklist | **DONE AND VERIFIED (docs)** | `docs/client-handover.md` |
+| Demo vs client monitoring | **DONE AND VERIFIED (docs)** | Runbook section 1 |
+| External uptime checker, alert receiver, log shipping | **CLIENT-SPECIFIC ACTIVATION REQUIRED** | Client picks a free receiver; `ops-check.sh` and `/api/health` are ready |
+
+## Final certification: all eight workstreams
+| # | Workstream | Classification | Basis |
+| --- | --- | --- | --- |
+| 1 | Environment separation | DONE AND VERIFIED | `APP_ENV` classes, startup guard, templates, 11+ tests (Prompt 1); demo cannot enable real SMS or WhatsApp (Prompt 3) |
+| 2 | Security | PARTIALLY IMPLEMENTED | Verified: access surface, bounded bodies, headers, origin check, secrets, `npm audit` 0 prod vulnerabilities. Not done: full nonce CSP is report-only (architecture decision); no DAST or penetration test; no `/setup` attempt throttle (token needs 32+ chars) | **[SUPERSEDED by Prompt 5 sections B and C: `/setup` is rate limited; an origin-allowlist CSP is enforced, strict nonce CSP still report-only]**
+| 3 | Database readiness | DONE AND VERIFIED | 35 migrations, FK indexes, pool limits, structural and recovery tests on PG16 and PG18 (Prompt 2). Migration 0034 has not met a real existing client database (additive) |
+| 4 | Backup and recovery | DONE AND VERIFIED (local) / CLIENT-SPECIFIC ACTIVATION for the off-server leg | Encrypted, verified, retention, restore drill; ssh/scp off-server form and the systemd timer were not rehearsed |
+| 5 | Business workflows | DONE AND VERIFIED | Prompt 3: full suites plus two refund gaps fixed |
+| 6 | Integrations | IMPLEMENTED BUT NOT VERIFIED against real providers | Timeouts, retries, signatures, duplicate handling tested with fakes; real MSG91 and Meta delivery untested by design; PAY-006 payment webhooks INTENTIONALLY DEFERRED (O2) |
+| 7 | Deployment automation | DONE AND VERIFIED on Docker; real host CLIENT-SPECIFIC | Above | **[Qualified by the final code review: see its fixes and the open items there]**
+| 8 | Monitoring and operations | DONE AND VERIFIED; dependency probes PARTIALLY; receivers CLIENT-SPECIFIC | Above |
+
+Other classifications: **INTENTIONALLY DEFERRED:** O2 payment-provider webhooks (PAY-006), automatic OTP resend, replication or point-in-time recovery, paid monitoring. **NOT IMPLEMENTED:** DAST/penetration test, full enforced CSP, `/setup` throttle, in-flight request draining on shutdown.
+
+## Genuine blockers (independent of any client)
+1. **All work from Prompts 1 to 4 is uncommitted and unreviewed** on `release/client-readiness-2026-12-25` (never merged): needs the founder's review and approval to commit; nothing can be called a release until then.
+2. **Security assurance gap:** no independent scan or penetration test, and the full CSP is report-only. Founder decision: accept for V1 (pilot with one trusted shop) or require a test first. **[SUPERSEDED by Prompt 5 section C: an origin-allowlist CSP is now enforced; the strict nonce policy is still report-only]**
+3. **Accounting sign-off:** the accountant has not approved Business Accounts (it is permanent once switched on); keep it off until approved.
+
+## Client activation tasks (not product defects)
+Server, domain and DNS; client PostgreSQL passwords and `.env` secrets; MSG91 account, sender id, DLT template and a real sign-in code test; optional WhatsApp approval and scheduler; off-server backup destination and offline passphrase custody; backup timer and `ops-check.sh` schedule; alert receiver; first-administrator setup; optional data migration; restore drill on the client's machine; business-rule acceptance; handover signatures (`docs/client-handover.md`).
+
+## Decisions still needing the founder
+Approve the diff for commit (blocker 1); accept or fund security testing (blocker 2); accountant sign-off timing for Business Accounts (blocker 3); optionally add `APP_ENV=demo` to the Netlify demo at its next deploy (not required).
+
+## Verification (final tree)
+| Check | Result |
+| --- | --- |
+| New tests this prompt | 18 (log 3, ops status 2, deploy config and smoke 9, preflight 4) |
+| Full suite PostgreSQL 16 | 137 files, **1170/1170 passed** |
+| Full suite PostgreSQL 18 | 137 files, **1170/1170 passed** on the rerun; the first run had one failure in `tests/db/backup-restore.test.ts` (the scheduled-cycle test, 33 s, a Docker-heavy test under full parallel load); that file passed 13/13 alone and the whole suite passed on rerun. Treat it as a load-sensitive test, not fixed |
+| `tsc --noEmit`, lint, `db:check`, production build | clean / clean / "Everything's fine" / passed (route `/api/ops/status` present) |
+| Deployment rehearsal | install, upgrade, rollback, three failure paths, graceful stop, ops-check cases, log secret scan: all as above; the rehearsal project was removed |
+| Line endings | Files edited by script on Windows had become CRLF; normalised back to LF (Dockerfile and shell scripts are LF-only by `.gitattributes`); `.claude/launch.json` untouched |
+
+## Verdict
+**NOT declared production-ready.** The product is a **release candidate** that is client-deployable on a Docker host with the evidence above. Blockers 1 to 3 stand. After the founder resolves them, client activation needs only infrastructure, domain, credentials, integrations, owner setup, deployment, smoke tests and acceptance, with no further development expected, except fixes from the first real-host rehearsal.
+
+
+# Prompt 5: final defect closure and release verification (2026-12-26, uncommitted)
+Scope: four confirmed gaps, a cross-workstream consistency review, final verification. Rehearsals ran only in disposable Docker projects (synthetic secrets generated outside the repo; all removed afterwards). Nothing committed, pushed, merged or deployed; `.claude/launch.json` untouched.
+
+## Corrections to earlier statements in this register
+| Earlier statement | Correction |
+| --- | --- |
+| Prompt 4, graceful shutdown: "DONE AND VERIFIED (with a limit)"; "in-flight requests are not drained" | **Wrong on both counts.** `next start` does drain (its source awaits `server.close`), but it has no upper bound, exits 143, never closes the database pool, and nothing had tested an active request. The 0.7 s stop measured an idle server. Replaced and now verified (A below) |
+| Prompt 4 and earlier: "no `/setup` throttle" | Fixed (B below) |
+| Earlier: "full CSP is report-only" | Still true for the strict nonce policy; an enforced origin allowlist now exists (C below). The exact wording matters: see C |
+| Prompt 2/4: backup and verify scripts "DONE AND VERIFIED" on PostgreSQL 16 and 18 | **A latent defect existed**: any backup larger than the pipe buffer (about 64 KB, i.e. any real database) was reported as failed. The suites passed only because the test database sat at that size. Fixed (D below) |
+
+## A. Graceful shutdown (VERIFIED)
+- **Cause:** `next start` drains but is unbounded (only Docker's SIGKILL ends a hung request), exits 143 and leaves the pool open; the idle-only stop test proved nothing about active requests.
+- **Fix:** `scripts/serve.mjs` starts the same Next.js app through its documented programmatic API; `scripts/lib/graceful.mjs` (typed by `graceful.d.mts`) owns the sequence: stop accepting, sweep idle keep-alive sockets (a socket that finishes its response while draining is idle only afterwards, so one sweep hangs; found by the first test), wait for active requests up to `SHUTDOWN_TIMEOUT_MS` (default 20 s, clamped 1 to 25 s), release the app and `globalThis.nexoraPool.end()` (itself bounded to 5 s), exit 0; a request still running at the limit is cut, exit 1, `shutdown_forced` logged; a second signal is ignored. Dockerfile `CMD ["node","scripts/serve.mjs"]`; compose passes `SHUTDOWN_TIMEOUT_MS`, `init: true`, `stop_grace_period: 30s`.
+- **Evidence:** `tests/unit/graceful-shutdown.test.ts` (4: active request completes and a new connection is refused, bounded cut with exit 1, idle keep-alive does not delay, hung release is bounded and a second signal ignored); `tests/db/graceful-shutdown-transactions.test.ts` (2, real PostgreSQL: a transaction inside the request commits and the pool closes; past the bound the caller is cut and nothing is committed once the connection drops); `tests/unit/deploy-config.test.ts` updated. **Real container:** a request held open across `docker stop` was answered 204, the container exited 0 in 2.4 s, log `shutdown_started activeRequests=1` then `shutdown_complete forced=false`; a request that never finished was cut at 20.0 s, exit 1, `docker stop` took 20.4 s, `shutdown_forced` logged; a start with an invalid production environment still refuses to boot through the new entry point (instrumentation guard), and the install, health and 10-check smoke test pass on it.
+- **Limits:** a cut request's transaction is rolled back by PostgreSQL when the process exits (shown by dropping the connection in the test and by the exit in the container; not separately observed server-side in the container). An unbounded-length upload would be cut at the bound.
+- Files: `scripts/serve.mjs`, `scripts/lib/graceful.mjs`, `scripts/lib/graceful.d.mts`, `Dockerfile`, `deploy/docker-compose.client.yml`, `docs/client-deployment.md`, `docs/operations-runbook.md`, two test files above.
+
+## B. `/setup` token protection (VERIFIED)
+- **Fix:** `src/modules/identity/setup-limit.ts` (`checkSetupToken`), called from `runFirstTimeSetup` with the caller address from `clientIpFromRequest(await headers())` in `src/app/(auth)/setup/actions.ts`. Only WRONG tokens count; limits are 5 per address per 15 minutes and 60 per hour for the server; the limit check, the comparison and the count run in one transaction under advisory locks, so parallel guesses cannot pass the check together; the check precedes the comparison, so a blocked caller learns nothing; counters reuse `otp_requests` (no migration; prefixed keys `s`+9 hex and `SETUP-FAIL`, written consumed and expired, raw addresses never stored). The one-shop guarantee and the first-owner flow are unchanged (their tests pass).
+- **Evidence:** `tests/settings/setup-rate-limit.test.ts` (6: blocked after 5 wrong tokens even for the correct one; another address and one honest typo still succeed and exactly one shop exists; forged left-hand `X-Forwarded-For` entries share one bucket; global ceiling; 20 parallel guesses yield exactly 5 refusals and 15 rate-limited; window expiry, no raw address stored), `tests/settings/setup-action-ip.test.ts` (1: the real server action, forged headers), existing `setup.test.ts` and `setup-flow.test.ts`. In the rehearsal container a wrong token through the real form returned "The setup token is not correct." and wrote one address counter and one global counter (consumed). Hindi and Hinglish messages added (`server.setupTooMany`, `server.setupTooManyGlobal`).
+- **Limits:** with `TRUSTED_PROXY_HOPS` set wrongly, or an app exposed without its proxy, the address is whatever the first hop supplies (existing, documented behaviour of the shared mechanism); the server-wide ceiling still applies. An attacker who burns the 60-per-hour ceiling can delay the legitimate owner by up to an hour; the 32-character token makes guessing infeasible regardless.
+
+## C. Content Security Policy
+- **Decision: an origin-allowlist CSP is now ENFORCED. The strict nonce CSP is still REPORT-ONLY.** Do not call the application "strict CSP".
+- **Measured blockers for the strict policy:** on the production build `/login` carries 22 `<script>` tags and 8 have a nonce; 14 (static-shell chunks) do not, and with `'strict-dynamic'` a browser blocks them (the app would not start). The Next.js CSP guide states partial prerendering is incompatible with nonce CSP. Remediation options (SRI/hash, dynamic rendering, hashes for the inline scripts) are listed in `docs/deployment.md` section 11.
+- **Enforced policy** (`enforcedCsp()` in `src/server/csp.ts`, sent by `next.config.ts`): `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri /api/csp-report` (`'unsafe-eval'` only under `next dev`). It stops third-party loading and cross-origin sending; it does NOT stop injected inline script.
+- **Evidence:** production image in demo mode, real browser: demo sign-in (server action), 22 client-side route changes, 4 full loads, theme toggle: 0 `securitypolicyviolation` events, no broken images, hydrated. `tests/unit/csp.test.ts` pins the policy, the header, and that the strict policy is only ever sent as report-only.
+- **Not exercised under the enforced policy:** print/PDF views, file downloads, the offline queue and service worker, WhatsApp share links. Check `csp_violation` log lines on the first client install.
+- **Explicit V1 security acceptance needed from the founder:** accept shipping with the enforced allowlist plus report-only strict policy (and no penetration test), or require the strict-policy work first.
+
+## D. PostgreSQL 18 reliability (ROOT CAUSE FOUND AND FIXED)
+- **Reproduced** in the full PG18 suite (2 of 5 runs failed; each time the second scheduled cycle in `tests/db/backup-restore.test.ts`, "backup step", with no reason shown). Peak shared test-database connections were 59 of 100, so connection exhaustion was ruled out.
+- **Cause (a real product defect, not the test):** `scripts/backup.sh` verified its own output with `gpg --decrypt | pg_restore --list`. pg_restore stops reading after the table of contents, so gpg met a closed pipe ("error writing to '-': Broken pipe") on any dump larger than the pipe buffer, and `set -o pipefail` failed the backup. Isolated rig: **36 of 36 runs failed on a 1 MB dump**; the test database sits near the buffer size, so only timing under load decided pass or fail. `scripts/verify-backup.sh` had the same pattern. A client's real database would have failed every scheduled backup.
+- **Fix:** `scripts/backup.sh` and `scripts/verify-backup.sh` drain the rest of the stream after pg_restore (and report gpg's message on failure, never the passphrase); decrypting to the end now also detects truncated or damaged files, which the old check could not. After the fix: 24 of 24 concurrent runs passed on the same 1 MB dump.
+- **Evidence:** new regression test (a multi-megabyte database is backed up and verified; a truncated copy with a recomputed matching checksum is refused); `tests/db/backup-restore.test.ts` 14/14; compose backup with `RESTORE_DRILL=1` in the rehearsal: `ok-local-only` (backup, verify, restore drill reconcile); full suites below.
+- Parallel coverage was not reduced and no timeout was changed.
+
+## Cross-workstream consistency review (integration defects only)
+| Area | Result |
+| --- | --- |
+| Environment validation vs demo/production | consistent; the new `SHUTDOWN_TIMEOUT_MS` is clamped in code, not an env-class setting; `CRON_SECRET` is now required by the preflight and passed by compose |
+| Compose variables and startup validation | every variable the app reads is passed (test); invalid production environment still refuses to start under the new entry point (rehearsed) |
+| Migration 0034 and ordering | journal and files agree (35 entries), `db:check` clean; no new migration this prompt (the setup limiter reuses `otp_requests`) |
+| Backup, encryption, checksum, restore, status | defect found and fixed (D); status file, retention, off-server copy, restore drill re-run in the suite and rehearsal |
+| Install, upgrade, rollback | install and drain rehearsed on the final tree; upgrade and rollback were rehearsed in Prompt 4 on the previous entry point and are not re-run end to end (only the container entry point changed) |
+| Monitoring endpoints, scripts | unchanged and tested; `shutdown_*` events added to the log vocabulary and the runbook |
+| Headers, logging, secrets | enforced CSP added; scan of the full change set for credentials found only a synthetic test fixture; log scan of the rehearsal found no secret value |
+| Business workflows | no business code changed this prompt; full suites include the approved-rule tests |
+| Documentation vs code | docs reference existing scripts (checked mechanically; only two older Vercel-era audit documents mention the retired `scripts/migrate-on-deploy.mjs`, left as history); CSP and shutdown sections rewritten to match measured behaviour |
+
+## Final verification (2026-12-26)
+| Check | Result |
+| --- | --- |
+| `tsc --noEmit`, `npm run lint`, `npm run db:check`, `npm run build` | all clean |
+| Full suite, PostgreSQL 16 | 141 files, 1185 tests passed |
+| Full suite, PostgreSQL 18 (`postgres:18-alpine`) | 141 files, 1185 tests passed on two consecutive runs after the fix (the same run failed 2 of 5 times before it) |
+| Backup and restore suite alone | 14 of 14 (13 earlier plus the large-database regression) |
+| `npm audit --omit=dev` | 0 vulnerabilities (shipped dependencies) |
+| `npm audit` (all) | 11 moderate, all in dev tooling (drizzle-kit's esbuild, testcontainers' archiver/glob/minimatch, postcss-selector-parser); not shipped in the image; `npm audit fix --force` would change major versions, so it is deliberately not applied; review separately |
+| Secret scan of the 94 changed or new files | one hit, a synthetic fixture string in `tests/unit/environments.test.ts`; no real credential. Rehearsal secrets lived only in the scratchpad and were deleted |
+| `.claude/launch.json` | still the user's uncommitted modification, untouched |
+| Rehearsal artefacts | compose projects `nexora-p6`, `nexora-p7`, containers, images, `deploy/backup-passphrase`, `deploy/.deploy-state`, `deploy/.previous-version` all removed |
+| Clean install on the final tree | `scripts/deploy.sh install` to a healthy, 10 of 10 smoke-tested stack; drain on `docker stop` (204, exit 0); compose backup with restore drill `ok-local-only`; first-run `/setup` with a wrong token refused and counted |
+
+## Answers requested by the founder
+- **Graceful shutdown genuinely verified?** Yes: unit, real-PostgreSQL and real-container evidence for both the drain (exit 0) and the bounded cut (exit 1). Not from rollback or idempotency.
+- **`/setup` rate limiting verified?** Yes: service-level, action-level (forged headers) and container-level tests; first-owner and one-shop guarantees unchanged and re-tested.
+- **CSP enforced or report-only?** An origin allowlist is **enforced**; the strict nonce policy is **report-only** and cannot be enforced with partial prerendering. `'unsafe-inline'` scripts remain allowed, so it is not an XSS defence. Founder acceptance needed.
+- **PG16 and PG18 stable?** Yes on the evidence above (the real defect was in `backup.sh`; PG18 had only exposed it). Two consecutive green PG18 runs is evidence, not proof; watch the next runs.
+- **Clean client install and recovery reproducible?** Yes in Docker on this Windows host (install, drain, backup, verify, restore drill, previous upgrade and rollback rehearsals). Not on a real Linux host with a real domain.
+- **Work remaining before release approval?** Yes: the items below.
+
+## Remaining items by category
+1. **Engineering blocker:** none known. (An unreviewed, uncommitted change set of 94 files is a process blocker: nothing can ship until it is reviewed and committed by the founder's decision.)
+2. **Implemented but not verified:** strict nonce CSP (report-only only); CSP behaviour for print/PDF, downloads, offline queue and WhatsApp share links; real MSG91 SMS and WhatsApp delivery; systemd backup timer; ssh form of the off-server copy; the host cron entry for `/api/jobs/whatsapp`; a genuine two-release upgrade and rollback on the final entry point (the earlier rehearsal predates `serve.mjs`; only the container command changed); a forced-stop transaction rollback observed server-side inside the container.
+3. **Client-specific activation:** domain and DNS, HTTPS proxy, real Linux host, SMS/WhatsApp provider accounts and templates, per-client secrets, backup passphrase custody, off-server backup target, monitoring contact, first-owner setup and `SETUP_TOKEN` removal.
+4. **External approval required:** founder acceptance of the CSP position and of shipping without an independent penetration test; accountant sign-off for Business Accounts; approval to commit, push, open or merge a PR.
+5. **Intentionally deferred:** O2 features including PAY-006 payment webhooks, OTP auto-resend, replication and point-in-time recovery, dev-tooling dependency major upgrades.
+
+## Final code review: blockers fixed (2026-12-26, uncommitted)
+- **Image secrets (HIGH, fixed).** `.dockerignore` excluded `.env` only at the context root, so `deploy/.env` (every production secret) and `deploy/backup-passphrase` were copied into the app image by `COPY . .`. This made two earlier rows wrong ("runtime container has no owner connection", "credentials outside source control"); both are superseded by this fix. Now `**/.env`, `**/.env.*`, `**/.env.ops`, `**/backup-passphrase`, `**/.deploy-state`, `**/.previous-version` are excluded at any depth. Evidence: a probe build with the real `.dockerignore` and dummy files now contains only `.env.example`, `Dockerfile`, the compose file and `deploy/env.client.example`; `tests/unit/deploy-config.test.ts` pins the patterns. **Any image built earlier from a populated `deploy/` folder must be treated as exposing those secrets** (the rehearsal images were local, disposable and are deleted).
+- **Secret generator (HIGH, fixed).** `openssl rand -base64 32` yields a `/` about 48% of the time, which breaks the database URLs the two database passwords are placed in. The preflight now refuses database passwords with characters other than letters, digits and `_ . ~ -` (two new refusal tests); docs and `deploy/env.client.example` now say `openssl rand -hex 32` or `npm run secret`.
+- Still open from the review: MEDIUM off-server backup wiring and `ok-local-only` not alerting, pool-close not observed in a container, superseded register rows (rows above in this file still show the old shutdown, CSP and `/setup` claims); LOW items as reported. Not re-run: full suites (only the two touched test files, 36/36, plus `tsc`).
+
+### Final code review: MEDIUM findings fixed (2026-12-26, uncommitted)
+- **Off-server backup under Compose.** `scripts/backup-offsite-sync.sh` (new, host side) copies the newest pair to `BACKUP_OFFSITE_DEST`, verifies it there, applies retention to a folder destination and only then changes `ok-local-only` to `ok` (a failed copy records `failed`); `deploy/nexora-backup.service` runs it after the backup (`ExecStartPost`, `-T` added to `docker compose run`, `EnvironmentFile=-/opt/nexora/deploy/.env.ops`); `scripts/ops-check.sh` now alerts on `ok-local-only` unless `BACKUP_ALLOW_LOCAL_ONLY=1`; the volume's host path and the flow are documented in `docs/backup-recovery.md`. Evidence: `tests/unit/backup-ops-scripts.test.ts` (4: copy and mark ok, unmounted destination records failed, failed backup is not copied, the alert and its opt-out). **Not rehearsed:** the ssh/scp form, the systemd `ExecStartPost` on a real host, retention on an ssh destination.
+- **Pool close in the real container.** `closeDatabasePool` (`scripts/lib/graceful.mjs`) logs `database_pool_closed {hadPool}`. In a rehearsed install (project `nexora-p8`, hex secrets, torn down afterwards) `/api/health` created the pool and `docker stop` logged `shutdown_started`, `database_pool_closed hadPool=true`, `shutdown_complete forced=false`, exit 0. Unit tests cover the helper and pin the `nexoraPool` key shared with `src/server/db.ts`. The image was also checked: `deploy/backup-passphrase` (present on disk during the build) is absent from it. Still not observed in a container: an in-flight database transaction at stop (in-process test only).
+- **Register.** Superseded or corrected rows are now marked inline (CSP, `/setup` throttle, graceful shutdown, image secrets).
+
+## Final code review: LOW findings resolved (2026-12-27, uncommitted)
+| Finding | Resolution | Evidence |
+| --- | --- | --- |
+| Forced shutdown had no hard-exit fallback (`scripts/lib/graceful.mjs`) | **Fixed.** After cutting connections it exits 1 after at most `hardExitMs` (2 s) even if `server.close` never calls back, so Docker never has to SIGKILL (137) | `tests/unit/graceful-shutdown.test.ts` (a server whose `close` never completes) |
+| Log redaction regex hid `pgCode`, `statusCode` | **Fixed.** `code` and `pin` match only as whole keys or as sign-in, verification, auth, access, security or OTP codes | `tests/unit/log.test.ts` (keeps `pgCode`, `statusCode`, `mapping`; still redacts `code`, `pin`, `signInCode`, `otpCode` and the rest) |
+| Rollback printed success when the old version was unhealthy; no lock against concurrent deploys | **Fixed.** Rollback now exits 1 unless the old version answers with database and config ok (`migrations` current, or `ahead` after an application-only rollback, which is expected). `install`, `upgrade` and `rollback` take a per-project lock folder (`deploy/.deploy-lock-<project>`, ignored by Git and Docker) | Lock released on exit in the container rehearsal; rollback path is the changed code only: **a full rollback was not re-rehearsed** after this change |
+| `TRUSTED_PROXY_HOPS` and `CLIENT_IP_HEADER` not passed to the app; misplaced comment | **Fixed.** Both are passed by Compose (default hops 1) and documented; comment moved to `CRON_SECRET` | `deploy/docker-compose.client.yml`, `docs/client-deployment.md` |
+| Migration 0034 uses plain `CREATE INDEX` | **Accepted, documented.** drizzle runs each file in a transaction (no `CONCURRENTLY`); additive; the old code ignores the indexes, so an application-only rollback is safe. Upgrade note: run outside trading hours | `docs/client-deployment.md` section 9 |
+| `outboxHealth` not shop-scoped | **Accepted, documented in code.** V1 is one shop per installation (setup refuses a second); the route is bearer-protected; returns counts only | comment in `src/modules/reporting/whatsapp.ts` |
+| New refund rules are a business-behaviour change | **Informational: founder and accountant decision**, not a code defect. Rules and tests are in Prompt 3 (`tests/sales/returns-refund-cap.test.ts`, `tests/purchasing/returns.test.ts`) | listed under decisions required |
+| docs cite `csp.test.ts` for the no-`dangerouslySetInnerHTML` claim | **Fixed.** Cites `tests/security/injection-and-xss.test.ts` (all of `src/`) and the layout check | `docs/deployment.md` section 11 |
+| systemd unit: `$BACKUP_DIR` inside `bash -c` would be expanded by systemd | **Fixed.** `$$` escapes; `network-online.target` added for the ssh copy; `-T` for `compose run` | `systemd-analyze verify` (below) |
+| Offsite sync could not retry after its own failure | **Fixed (found in this round).** A failed earlier off-server copy (`offsite_*`) is retried; a failed backup is not | `tests/unit/backup-ops-scripts.test.ts` (5) |
+
+## Container shutdown with a database transaction in flight (VERIFIED, real containers)
+Method (rehearsal project `nexora-p9`, hex secrets, torn down afterwards; helper kept outside the repo): the app's real first-run-setup request opens its real transaction, which a test session then blocks on a PostgreSQL advisory lock; `docker stop` is issued while the request is waiting inside its transaction (confirmed in `pg_stat_activity`: `application_name=nexora`, state active, wait event Lock).
+| | Drain (`SHUTDOWN_TIMEOUT_MS=20000`, lock held 2.5 s) | Cut (`SHUTDOWN_TIMEOUT_MS=1000`, lock held 4 s) |
+| --- | --- | --- |
+| Request in flight at stop | yes (activeRequests 1) | yes |
+| New request during shutdown | not answered (connection closed) | not answered |
+| In-flight request | HTTP 200, correct answer, 2 rows committed | connection cut at the bound, 0 rows written (rolled back) |
+| `docker stop` | 3.2 s, exit **0** | 2.4 s, exit **1** |
+| Log | `shutdown_started`, `database_pool_closed hadPool=true`, `shutdown_complete forced=false` | `shutdown_started`, `shutdown_forced` (waited 1002 ms), `shutdown_complete forced=true` |
+| App connections left in PostgreSQL | 0 | 0 (process exit) |
+The cut case does not close the pool by design (the process exits at once); PostgreSQL removed the connections and rolled the transaction back. The transaction was held by blocking it on a lock because no application route holds a transaction open on demand.
+
+## Off-server backup flow (VERIFIED locally; real SSH and real host NOT verified)
+- **Real, in this round:** Compose `backup` service with a real PostgreSQL and gpg (volume bound to a host folder) ended `ok-local-only`; `ops-check.sh` **alerted** on it; a copy to an **unmounted folder** and to an **ssh destination nothing listens on (real ssh client, "Connection refused")** both recorded `failed offsite_*` and exit 1, never `ok`; after the destination worked the same sync **retried and recorded `ok`**; the copy at the destination was independently verified in a separate tools container (checksum, decryption with the install's passphrase, 599 archive entries); `ops-check.sh` then reported OK.
+- **systemd:** `systemd-analyze verify` (systemd 257, in a Debian container) accepts `deploy/nexora-backup.service` and `.timer`; `systemd-analyze calendar` shows 02:30 daily. This is **static validation only**: units were not started, `ExecStartPost` and `$$` expansion were not exercised, and no real Linux host was used.
+- **Not verified:** a successful copy over a real SSH destination (key setup, `scp`, remote checksum), retention on an ssh destination (not applied by design), the timer firing on a real host, `Persistent=true` catch-up, Docker volume permissions on a real Linux host.
+
+## Final full regression (2026-12-27, after all review fixes, uncommitted)
+| Check | Result |
+| --- | --- |
+| Full suite, PostgreSQL 16 (`postgres:16-alpine`, default parallelism) | **142 files, 1203 tests, all passed** |
+| Full suite, PostgreSQL 18 (`postgres:18-alpine`, default parallelism) | **142 files, 1203 tests, all passed** |
+| `tsc --noEmit`, `npm run lint` | clean |
+| `.claude/launch.json` | unchanged since 2026-12-11; still the user's uncommitted edit; excluded from every proposed commit |
+| Diff scan (97 changed or new files, excluding launch.json and generated migration meta) | only placeholders and synthetic test fixtures; no real credential; no stray files |
