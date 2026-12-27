@@ -2,6 +2,18 @@
 
 One client = one isolated installation: its own server (or at least its own Compose project), database, secrets, domain and backups. **Nothing is shared with the public demo or with any other client**, and nothing client-specific is committed to Git. The demo (`nexora-business-demo.netlify.app`) is a separate Netlify deployment with `APP_ENV=demo`; provisioning a client never touches it, and a client install can never be started in demo mode (the preflight, the startup check and `/api/health` all refuse it).
 
+## 0. What is mandatory, optional and deferred
+| | Items |
+| --- | --- |
+| **Mandatory before the client uses it** | Dedicated server or Compose project and **dedicated database** (never shared with another client or the demo); domain with DNS and a public certificate; all secrets generated fresh and kept out of Git; owner account created through `/setup` with the one-time `SETUP_TOKEN` (then removed); sign-in by SMS working (the client's MSG91 account, DLT template and sender id); **owner approval PIN set**; business configuration (shop details, GST, invoice series, financial year, staff and roles); encrypted daily backup **with an off-server copy** and one restore drill recorded; `scripts/ops-check.sh` scheduled with an alert receiver; smoke test passed over the real domain; handover checklist signed. |
+| **Mandatory only if the client chooses it** | Business Accounts (needs the accountant's written sign-off first; it cannot be switched off); data migration (below). |
+| **Optional integrations** | WhatsApp reminders (Meta approval, token, template; leave empty until approved); managed PostgreSQL instead of the bundled one; ssh or mounted-bucket backup destinations (a second machine or a mounted folder is the minimum). |
+| **Deferred (not in the first release; do not promise)** | Payment-provider webhooks (online payment capture); automatic OTP re-send; database replication and point-in-time recovery; any other feature recorded as O2 (deferred) in `docs/PRODUCTION_READINESS_GATE.md`. |
+
+**Optional data migration.** Opening products, prices, stock and dues go through the app's import screens (owner only, previewed before commit) or a reviewed one-off script run by the client's administrator against the client's own database. Never copy the demo's data; never use real client data in the demo; check opening stock, dues and cash against the client's own books before go-live.
+
+**Before the first real client:** go-live is gated by `docs/FINAL_CLIENT_READINESS_REPORT.md` (milestone "ready for client onboarding"), the real-host rehearsal in `docs/linux-host-rehearsal-plan.md`, the accountant review in `docs/accountant-review-package.md` and the founder decisions in `docs/founder-decision-register.md`. Run `scripts/host-preflight.sh <domain>` on the server first.
+
 ## 1. What the client (or you, on their behalf) must provide
 | Item | Notes |
 | --- | --- |
@@ -38,3 +50,8 @@ Then: open `https://<domain>/setup`, create the owner with `SETUP_TOKEN`, **remo
 - Separate `COMPOSE_PROJECT_NAME`, env file, database volume, backup volume, passphrase and domain per client. Never point two clients at one database.
 - The seed data and demo switches (`DEMO_MODE`, `DEMO_SEED`, `SEED_ALLOW`) are refused on a client install; the demo's data is never copied to a client.
 - Client data migration (optional) goes through the app's import screens or a reviewed one-off script run by the client's administrator against the client's database only.
+
+## 6. Client acceptance, handover and support
+1. **Acceptance:** the client owner and the installer walk `docs/client-handover.md` together on the live system: sign-in by SMS, one bill, one receipt, one purchase, a day close by the owner, a cancelled bill with its refund, a backup and a restore drill, an alert test. The client signs the checklist; a failed item blocks go-live, it is not waived.
+2. **Support responsibilities:** vendor: installs, upgrades with a verified pre-upgrade backup, helps restore on request, answers incidents using `docs/operations-runbook.md`; the vendor does **not** hold the client's backup passphrase or off-server credentials. Client: owns the server and domain, the off-server destination, the offline passphrase copy, staff changes, and checks `last-backup.status` weekly. Fill in the contacts in section 7 of the runbook at handover.
+3. **No paid infrastructure and no real client deployment** happen without the founder's explicit approval (decision D11 in `docs/founder-decision-register.md`).
