@@ -239,6 +239,13 @@
       "when": 1794599721950,
       "tag": "0033_daily_operations_reliability",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798272920948,
+      "tag": "0034_fk_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }

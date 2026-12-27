@@ -69,3 +69,17 @@ describe("getDb never opens a connection without APP_DATABASE_URL", () => {
     expect(() => getDb()).toThrow(/restricted application role/);
   });
 });
+
+describe("connection pool settings", () => {
+  it("fails fast instead of hanging, recycles idle connections and sets per-session timeouts on a direct connection", async () => {
+    const { buildPoolConfig } = await import("@/server/db");
+    const direct = buildPoolConfig({ APP_DATABASE_URL: app, DATABASE_POOL_MAX: 7 });
+    expect(direct).toMatchObject({ max: 7, connectionTimeoutMillis: 5000, idleTimeoutMillis: 30000, keepAlive: true });
+    expect(direct.options).toMatch(/statement_timeout=10000.*lock_timeout|lock_timeout=3000.*statement_timeout=10000/);
+    expect(direct.options).toMatch(/idle_in_transaction_session_timeout=30000/);
+    // Behind a transaction pooler the startup options are rejected, so they are set per transaction instead.
+    const pooled = buildPoolConfig({ APP_DATABASE_URL: "postgres://nexora_app:pw@ep-x-pooler.eu.neon.tech/nexora", DATABASE_POOL_MAX: 3 });
+    expect(pooled.options).toBeUndefined();
+    expect(pooled.connectionTimeoutMillis).toBe(5000);
+  });
+});

@@ -72,7 +72,7 @@ describe("migration deployment rehearsal", () => {
     await upgradeOwnerPool.query(readFileSync("db/ops/app-grants.sql", "utf8"));
 
     const history = await upgradeOwnerPool.query<{ count: string }>("SELECT count(*) FROM drizzle.__drizzle_migrations");
-    expect(history.rows[0]?.count).toBe("34");
+    expect(history.rows[0]?.count).toBe("35");
     const oldRecords = await upgradeOwnerPool.query<{
       shop_id: string;
       user_id: string;
@@ -157,7 +157,7 @@ describe("migration deployment rehearsal", () => {
       expect(roles.rows[0]?.exists).toBe(false);
       await migrate(drizzle(pool), { migrationsFolder: "db/migrations" });
       const applied = await pool.query<{ count: string }>("SELECT count(*) FROM drizzle.__drizzle_migrations");
-      expect(applied.rows[0]?.count).toBe("34");
+      expect(applied.rows[0]?.count).toBe("35");
       const guidance = await pool.query<{ exists: boolean }>(
         "SELECT to_regclass('public.user_guidance') IS NOT NULL AS exists",
       );

@@ -178,6 +178,7 @@ export const stockReservations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("stock_reservations_product_id_idx").on(t.productId),
     unique("stock_reservations_order_line_key").on(t.orderLineId),
     index("stock_reservations_stock_idx").on(t.shopId, t.productId, t.godownId),
     index("stock_reservations_order_idx").on(t.orderId),

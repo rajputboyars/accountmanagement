@@ -42,6 +42,9 @@ export const payments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("payments_bank_account_id_idx").on(t.bankAccountId),
+    index("payments_credit_note_id_idx").on(t.creditNoteId),
+    index("payments_invoice_id_idx").on(t.invoiceId),
     uniqueIndex("payments_no_duplicate_ref")
       .on(t.shopId, t.method, t.reference)
       .where(sql`${t.reference} is not null and ${t.status} = 'recorded' and ${t.method} in ('upi', 'cheque', 'bank')`),

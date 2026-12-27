@@ -6,6 +6,7 @@ import { journalLines, journals } from "@/modules/accounting/schema";
 import { bankWorkbench, confirmMatch, importStatement } from "@/modules/banking";
 import { recordCashMovement, recordExpense } from "@/modules/cashbook";
 import { createProduct } from "@/modules/catalog";
+import { partyBalance } from "@/modules/ledger";
 import { createCustomer } from "@/modules/parties";
 import { recordCustomerReceipt } from "@/modules/payments";
 import { payments } from "@/modules/payments/schema";
@@ -143,6 +144,9 @@ describe("two bank accounts: the chosen one is used everywhere", () => {
     const detail = await getGoodsReceipt(s, receiptId);
     const base = { idempotencyKey: key(), goodsReceiptId: receiptId, reason: "Wrong size", settlement: "refund", refundMethod: "bank", lines: [{ receiptLineId: detail.lines[0]!.id, quantity: "5" }] };
     expect(await refusal(createPurchaseReturn(s, base))).toMatch(/choose which bank account/i);
+    // A refund can only come from a supplier that holds our money: pay what is owed first (in cash, so no bank account changes).
+    const owed = -(await partyBalance(s.shopId, "supplier", supplierId));
+    if (owed > 0) await paySupplier(s, { idempotencyKey: key(), supplierId, amount: (owed / 100).toFixed(2), method: "cash" });
     const before = await net(secondKey);
     await createPurchaseReturn(s, { ...base, idempotencyKey: key(), bankAccountId: second });
     expect(await net(secondKey)).toBe(before + 30000);

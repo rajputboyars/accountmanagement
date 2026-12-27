@@ -63,6 +63,7 @@ export const products = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("products_category_id_idx").on(t.categoryId),
     unique("products_shop_sku_key").on(t.shopId, t.sku),
     uniqueIndex("products_shop_barcode_key").on(t.shopId, t.barcode).where(sql`${t.barcode} is not null`),
     index("products_name_trgm").using("gin", t.name.op("gin_trgm_ops")),

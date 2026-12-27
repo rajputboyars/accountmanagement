@@ -45,15 +45,19 @@ export const rolePermissions = pgTable(
   (t) => [primaryKey({ columns: [t.shopId, t.role, t.permission] })],
 );
 
-export const sessions = pgTable("sessions", {
-  id: id(),
-  userId: uuid("user_id").notNull().references(() => users.id),
-  deviceId: uuid("device_id").references(() => devices.id),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  createdAt: createdAt(),
-});
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    deviceId: uuid("device_id").references(() => devices.id),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
 
 export const otpRequests = pgTable(
   "otp_requests",
@@ -118,6 +122,7 @@ export const notifications = pgTable(
     readAt: timestamp("read_at", { withTimezone: true }),
   },
   (t) => [
+    index("notifications_user_id_idx").on(t.userId),
     check("notifications_kind_check", oneOf(t.kind, NOTIFICATION_KINDS)),
     uniqueIndex("notifications_user_dedupe_key").on(t.userId, t.dedupeKey),
     index("notifications_user_created_idx").on(t.userId, t.createdAt),

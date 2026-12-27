@@ -1,0 +1,20 @@
+CREATE INDEX "journal_lines_account_id_idx" ON "journal_lines" USING btree ("account_id");--> statement-breakpoint
+CREATE INDEX "bank_match_groups_payment_id_idx" ON "bank_match_groups" USING btree ("payment_id");--> statement-breakpoint
+CREATE INDEX "bank_match_groups_journal_id_idx" ON "bank_match_groups" USING btree ("journal_id");--> statement-breakpoint
+CREATE INDEX "bank_match_groups_bank_account_id_idx" ON "bank_match_groups" USING btree ("bank_account_id");--> statement-breakpoint
+CREATE INDEX "bank_statement_lines_statement_id_idx" ON "bank_statement_lines" USING btree ("statement_id");--> statement-breakpoint
+CREATE INDEX "cash_movements_bank_account_id_idx" ON "cash_movements" USING btree ("bank_account_id");--> statement-breakpoint
+CREATE INDEX "products_category_id_idx" ON "products" USING btree ("category_id");--> statement-breakpoint
+CREATE INDEX "notifications_user_id_idx" ON "notifications" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "sessions_user_id_idx" ON "sessions" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "stock_reservations_product_id_idx" ON "stock_reservations" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "payments_bank_account_id_idx" ON "payments" USING btree ("bank_account_id");--> statement-breakpoint
+CREATE INDEX "payments_credit_note_id_idx" ON "payments" USING btree ("credit_note_id");--> statement-breakpoint
+CREATE INDEX "payments_invoice_id_idx" ON "payments" USING btree ("invoice_id");--> statement-breakpoint
+CREATE INDEX "goods_receipt_lines_product_id_idx" ON "goods_receipt_lines" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "purchase_order_lines_product_id_idx" ON "purchase_order_lines" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "purchase_return_lines_product_id_idx" ON "purchase_return_lines" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "whatsapp_messages_customer_id_idx" ON "whatsapp_messages" USING btree ("customer_id");--> statement-breakpoint
+CREATE INDEX "credit_notes_customer_id_idx" ON "credit_notes" USING btree ("customer_id");--> statement-breakpoint
+CREATE INDEX "delivery_challans_customer_id_idx" ON "delivery_challans" USING btree ("customer_id");--> statement-breakpoint
+CREATE INDEX "sales_order_lines_product_id_idx" ON "sales_order_lines" USING btree ("product_id");
