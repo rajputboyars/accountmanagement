@@ -265,6 +265,7 @@ const rawRows = async (jobId: string) => (await getDb().select({ id: importRows.
 
 /** Change which column feeds which field, and check the rows again. */
 export async function remapImport(session: SessionContext, jobId: string, mappingInput: Record<string, unknown>) {
+  assertNotDemo("Importing data");
   const job = await loadJob(session, jobId);
   await requireImport(session, job.type);
   if (job.status !== "previewed") throw new ConflictError("IMPORT_NOT_EDITABLE", "This import was already committed.");

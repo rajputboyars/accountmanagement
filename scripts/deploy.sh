@@ -58,7 +58,7 @@ wait_serving() {
 case "$cmd" in
   install)
     preflight
-    dc build app || die "image build failed"
+    dc build app migrate || die "image build failed"
     migrate
     dc up -d app || die "the application container did not start"
     wait_health 120 || die "the application did not become healthy within 2 minutes. Inspect: docker compose -p $COMPOSE_PROJECT_NAME logs app"
@@ -72,7 +72,7 @@ case "$cmd" in
     [ "$prev" != "$NEXORA_VERSION" ] || [ "$force" = 1 ] || die "NEXORA_VERSION is already $prev: set a new release tag in $envfile (or --force to rebuild the same tag)"
     echo "Taking and verifying a backup before changing anything..."
     dc --profile ops run --rm backup || die "the pre-upgrade backup failed or did not verify. Nothing was changed."
-    dc build app || die "image build failed. The running version ($prev) was not touched."
+    dc build app migrate || die "image build failed. The running version ($prev) was not touched."
     migrate
     printf '%s\n' "$prev" > deploy/.previous-version
     dc up -d app || die "the new container did not start. Roll back with: scripts/deploy.sh rollback"

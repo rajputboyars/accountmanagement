@@ -22,7 +22,9 @@ services:
       timeout: 3s
       retries: 20
   app:
-    build: ..
+    build:
+      context: ..
+      target: runtime # production dependencies only; the migration tooling lives in the separate migrate image
     image: nexora:${NEXORA_VERSION:-local}
     restart: unless-stopped
     depends_on:
@@ -101,7 +103,10 @@ services:
   migrate:
     # One-shot: docker compose --profile ops run --rm migrate   (owner connection exists only for this container)
     profiles: ["ops"]
-    image: nexora:${NEXORA_VERSION:-local}
+    build:
+      context: ..
+      target: migrate # adds the development dependencies drizzle-kit needs; never a long-running container
+    image: nexora-migrate:${NEXORA_VERSION:-local}
     depends_on:
       db:
         condition: service_healthy

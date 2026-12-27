@@ -61,9 +61,23 @@ describe("the image never contains per-client secrets", () => {
   it.each(["**/.env", "**/.env.*", "**/backup-passphrase", "**/.env.ops", "**/.deploy-state"])("excludes %s at any depth", (pattern) => {
     expect(lines).toContain(pattern);
   });
+  it("the running image has production dependencies only; migration tooling is in a separate one-shot image", () => {
+    const dockerfile = text("Dockerfile");
+    const compose = text("deploy/docker-compose.client.yml");
+    const runtime = dockerfile.slice(dockerfile.indexOf("AS runtime"));
+    expect(runtime).toMatch(/npm ci --omit=dev/);
+    expect(runtime).not.toMatch(/--include=dev|drizzle-kit|db:migrate/);
+    expect(runtime).toMatch(/^USER node$/m);
+    expect(dockerfile.trimEnd().split(/\r?\n/).filter((l) => l.startsWith("FROM ")).pop()).toMatch(/AS runtime$/); // the default build target is the runtime image
+    const app = compose.slice(compose.indexOf("  app:"), compose.indexOf("  proxy:"));
+    expect(app).toMatch(/target: runtime/);
+    const migrate = compose.slice(compose.indexOf("  migrate:"));
+    expect(migrate).toMatch(/target: migrate/);
+    expect(migrate).toMatch(/image: nexora-migrate:/);
+  });
   it("still allows the example env file", () => expect(lines).toContain("!**/.env.example"));
   it("is used by a build whose context is the whole repository", () => {
-    expect(text("deploy/docker-compose.client.yml")).toMatch(/build: \.\./);
+    expect(text("deploy/docker-compose.client.yml")).toMatch(/context: \.\./);
     expect(text("Dockerfile")).toMatch(/COPY --chown=node:node \. \./);
   });
 });
