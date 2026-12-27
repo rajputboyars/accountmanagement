@@ -13,6 +13,18 @@ import type { Instrumentation } from "next";
  */
 const reported = new WeakSet<object>();
 
+/**
+ * Fail closed at server start: a production process with an invalid environment (missing secret, demo or console
+ * sign-in in a live installation, owner database role, weak token) refuses to boot and prints the variable names and
+ * reasons, never values. Skipped while `next build` runs (the build has no runtime secrets) and outside production.
+ */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
+  const { assertStartupEnv } = await import("@/server/env");
+  assertStartupEnv();
+}
+
 const header = (headers: Record<string, string | string[] | undefined> | undefined, name: string): string | null => {
   const value = headers?.[name];
   return typeof value === "string" ? value.slice(0, 120) : null;

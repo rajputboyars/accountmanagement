@@ -36,6 +36,7 @@ beforeAll(() => {
   // Running it again adds nothing.
   expect(run("db/seed/demo-activity.ts", env)).toContain("nothing added");
   process.env.DEMO_MODE = "true";
+  process.env.SMS_PROVIDER = "demo"; // a demo is only valid with the demo sender (see src/server/env.ts)
 }, 300_000);
 
 afterEach(() => {

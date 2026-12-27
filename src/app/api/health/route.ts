@@ -2,8 +2,9 @@ import { sql } from "drizzle-orm";
 import { connection } from "next/server";
 import journal from "../../../../db/migrations/meta/_journal.json";
 import { getDb } from "@/server/db";
-import { getAuthEnv } from "@/server/env";
+import { getAuthEnv, isDemoMode } from "@/server/env";
 import { migrationVerdict, type MigrationVerdict } from "@/server/migration-health";
+import { log } from "@/server/log";
 
 /**
  * Health check for the host / uptime monitor: GET /api/health → 200 only when the database answers AND its applied
@@ -39,6 +40,16 @@ export async function GET() {
     await withTimeout(getDb().execute(sql`select 1`), 3000);
     database = "ok";
     try {
+      // Demo data must never be served by a live installation: a shop flagged `demo` (written only by the demo seed)
+      // on a server that is not the public demo makes the configuration invalid, so the deploy check fails loudly.
+      if (!isDemoMode()) {
+        const demo = await withTimeout(getDb().execute(sql`select 1 from shops where settings ->> 'demo' = 'true' limit 1`), 3000);
+        if (demo.rows.length > 0) config = "invalid";
+      }
+    } catch {
+      // The shops table is unreadable: the migrations check below reports the broken state.
+    }
+    try {
       const result = await withTimeout(getDb().execute<{ n: number; latest: string | null }>(sql`select count(*)::int as n, max(created_at)::text as latest from drizzle.__drizzle_migrations`), 3000);
       const row = result.rows[0];
       migrations = migrationVerdict({ count: row?.n ?? 0, latest: row?.latest == null ? null : Number(row.latest) }, { count: EXPECTED_COUNT, latest: EXPECTED_LATEST });
@@ -46,7 +57,7 @@ export async function GET() {
       migrations = "unknown"; // the runtime role must be able to read the migration list (db/ops/app-grants.sql): if it cannot, say so
     }
   } catch {
-    console.error(JSON.stringify({ level: "error", event: "health_db_down" }));
+    log.error("health_db_down");
   }
   const ok = database === "ok" && migrations === "current" && config === "ok";
   return Response.json(
