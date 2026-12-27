@@ -9,7 +9,7 @@ import { appendStockMovement, lockStockRows, originalGodowns } from "@/modules/i
 import { challanGodowns } from "./challan-billing";
 import { appendLedgerEntry, lockPartyBalance, partyBalance } from "@/modules/ledger";
 import { findCustomer, loadCustomerNames } from "@/modules/parties";
-import { recordCreditNoteRefund } from "@/modules/payments";
+import { paymentsForInvoice, recordCreditNoteRefund } from "@/modules/payments";
 import { invoiceProfile, loadStaffLimits, takeDocumentNumber } from "@/modules/settings";
 import { withIdempotency } from "@/modules/sync";
 import { getDb, withTransaction, type Database, type Transaction } from "@/server/db";
@@ -141,6 +141,32 @@ type Parsed = ReturnType<typeof returnInputSchema.parse>;
 
 type Planned = { invoice: typeof invoices.$inferSelect; customer: Awaited<ReturnType<typeof findCustomer>>; lines: (ReturnableLine & { returnBaseQty: Milli; restock: boolean })[]; totals: CreditNoteTotals };
 
+/**
+ * Money may only go back out of the till for money that came in. The most that can be paid back (cash, UPI or bank) for a
+ * return is what the customer has actually paid for this bill (net of refunds already paid on it), or, for a registered
+ * customer, the credit they would hold on their account after this credit note (for example a later receipt). Anything
+ * else is dues the customer never paid: the return must reduce those dues instead. Without this, returning a bill that was
+ * sold on credit with a "cash" settlement would pay out money the shop never received and leave the dues standing.
+ */
+async function assertRefundCovered(tx: Transaction, shopId: string, plan: Planned): Promise<void> {
+  const total = plan.totals.totalPaise;
+  const rows = await paymentsForInvoice(tx, shopId, plan.invoice.id);
+  const paidOnBill = rows.filter((row) => row.status === "recorded").reduce((sum, row) => sum + (row.direction === "in" ? row.amountPaise : -row.amountPaise), 0);
+  let available = Math.max(0, paidOnBill);
+  if (plan.customer.type !== "walkin") {
+    await lockPartyBalance(tx, shopId, "customer", plan.customer.id);
+    const balance = await partyBalance(shopId, "customer", plan.customer.id, tx);
+    available = Math.max(available, total - balance); // credit left on the account once this credit note is posted
+  }
+  if (total > available) {
+    const limit = formatPaise(available);
+    throw new ValidationError(
+      `Only ${limit} can be paid back for this return: that is what the customer has paid. Reduce their dues instead, or return fewer items.`,
+      { fieldErrors: { settlement: `At most ${limit} can be paid back. Choose "reduce dues" for the rest.` } },
+    );
+  }
+}
+
 /** Checks a return against the bill and works out the credit note. Throws on the first problem. */
 async function planReturn(db: Db, shopId: string, data: Parsed, lockInvoice: boolean): Promise<Planned> {
   const invoice = await findInvoice(db, shopId, data.invoiceId, lockInvoice);
@@ -259,6 +285,7 @@ export async function createReturn(session: SessionContext, input: unknown): Pro
       if (registered) await lockPartyBalance(tx, session.shopId, "customer", plan.customer.id);
       const { fy, number } = await takeDocumentNumber(tx, session.shopId, "CN");
       const today = dayLocked;
+      if (data.settlement !== "ledger" && plan.totals.totalPaise > 0) await assertRefundCovered(tx, session.shopId, plan);
       const creditNoteId = randomUUID();
       await tx.insert(creditNotes).values({
         id: creditNoteId,

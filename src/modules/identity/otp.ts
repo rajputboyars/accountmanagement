@@ -6,9 +6,10 @@ import { hmacSha256Hex, randomOtpCode, safeEqual } from "@/server/crypto";
 import { getAuthEnv } from "@/server/env";
 import { ConflictError, RateLimitedError, ValidationError } from "@/server/errors";
 import type { RoleName } from "@/shared/permissions";
-import { getOtpSender, maskPhone, type OtpSender } from "./otp-provider";
+import { getOtpSender, type OtpSender } from "./otp-provider";
 import { createSession } from "./sessions";
 import { otpRequests, users } from "./schema";
+import { log } from "@/server/log";
 
 export const OTP_TTL_SECONDS = 5 * 60;
 export const OTP_MAX_ATTEMPTS = 5;
@@ -127,7 +128,7 @@ export async function requestSignInCode(
       try {
         await sender.send({ phone, code });
       } catch {
-        console.error(JSON.stringify({ level: "error", event: "otp_delivery_failed", provider: sender.name, phone: maskPhone(phone) }));
+        log.error("otp_delivery_failed", { provider: sender.name, phone });
       }
     });
   } else if (code) {
