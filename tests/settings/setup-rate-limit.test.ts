@@ -12,7 +12,7 @@ import { setupTestDatabase } from "../helpers/test-db";
 /** The setup token is guarded per caller and overall, without ever refusing a correct first attempt. */
 const db = setupTestDatabase();
 const input = (overrides: Partial<SetupInput> & { ip?: string | null } = {}) => ({
-  setupToken: process.env.SETUP_TOKEN!, shopName: "Sharma Sanitary & Hardware", stateCode: "08", ownerName: "Rakesh Sharma", ownerPhone: randomPhone(), ...overrides,
+  setupToken: process.env.SETUP_TOKEN!, shopName: "Sharma Sanitary & Hardware", stateCode: "08", ownerName: "Rakesh Sharma", ownerPin: "4829", ownerPhone: randomPhone(), ...overrides,
 });
 const wrong = (ip: string | null) => runFirstTimeSetup(input({ setupToken: "x".repeat(40), ip }));
 const shopCount = async () => (await db.owner.select({ n: count() }).from(shops))[0]!.n;

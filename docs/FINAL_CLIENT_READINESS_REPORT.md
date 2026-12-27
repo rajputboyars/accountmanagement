@@ -9,7 +9,7 @@ Classification used throughout: **PASS** = supported by actual evidence; **FAIL*
 | Milestone | Verdict | Why |
 |---|---|---|
 | 1. Ready for human merge review | **READY** (see section 10 for the conditions a reviewer still decides) | Code complete for what could be done safely; CI green; ruleset enforces the check |
-| 2. Ready for client onboarding | **NOT READY** | Real-host rehearsal OPEN; database-owner 0033 check BLOCKED; accountant sign-off OPEN; founder decisions D2/D3 OPEN |
+| 2. Ready for client onboarding | **NOT READY** | Real-host rehearsal OPEN; database-owner 0033 check BLOCKED; accountant sign-off OPEN; founder decisions D3/D5 OPEN |
 | 3. Ready for production deployment | **NOT READY** | Everything in milestone 2, plus independent security testing, CSP decision, real SMS/WhatsApp delivery and per-client release authorisation |
 
 ## 1. Verified code and test results
@@ -44,12 +44,12 @@ Reassessed in this pass (each with the evidence that exists):
 | Area | Status | Evidence / note |
 |---|---|---|
 | Authentication and sessions | **PASS** | Opaque token in an `httpOnly`, `SameSite=lax`, `Secure` (production) `__Host-` cookie; server validates every request; tests in `tests/identity` and `tests/security`. Owner sessions last 30 days (R11, accepted by design pending D3) |
-| Owner PIN recovery | **PASS (as designed)** | Fresh-SMS-session reset window 10 minutes, otherwise current PIN required; lockout after 5 wrong tries; tested. PIN itself optional (D2 OPEN) |
+| Owner PIN recovery | **PASS (as designed)** | Fresh-SMS-session reset window 10 minutes, otherwise current PIN required; lockout after 5 wrong tries; tested. **D2 APPROVED 2026-12-27:** a new installation cannot be created without the PIN (first-run setup requires and hashes it in the same transaction); existing installs unchanged and not locked out; tests in `tests/identity/owner-pin-activation.test.ts` |
 | Server-action authorisation | **PASS** | `tests/security/server-actions-runtime.test.ts` runs the real actions with no cookie, malformed tokens and a cashier; nothing succeeds or is written |
 | Demo-mode protection | **PASS (hardened)** | Six more configuration actions guarded; `tests/security/demo-policy.test.ts` fails when a new session-taking writer is neither guarded nor explicitly classified; demo never sends real SMS (provider is null in demo) |
 | Secrets and environment separation | **PASS** | Fail-closed startup (`APP_ENV`), client installs refuse demo variables, `.dockerignore` excludes secrets at any depth, preflight rejects placeholders and unsafe passwords; no secret found in the committed diff |
 | Database grants and shop isolation | **PASS** | `tests/db/app-privileges.test.ts`, `tests/identity/isolation.test.ts`; runtime role has no owner rights; every query filters by session shop |
-| CSP | **OPEN (founder decision D1)** | Enforced origin allow-list that still permits inline scripts; strict nonce policy is report-only |
+| CSP | **ACCEPTED temporarily (D1 approved 2026-12-27; not a production authorisation)** | Enforced origin allow-list that still permits inline scripts; strict nonce policy stays report-only; enforcing it is a tracked follow-up; independent security test (D5) is mandatory and OPEN |
 | Dependencies | **PASS** | 0 production vulnerabilities; development-tool advisories not shipped |
 | Runtime and migration images | **PASS (locally)** | Runtime: production dependencies only, non-root, no drizzle-kit or typescript. Migrate: separate one-shot image. Base image is a moving tag (D10 OPEN) |
 | Backup and restore security | **PASS (locally)**, real host **OPEN** | Streams straight into `gpg`; no plaintext file; checksum; restore refuses wrong passphrase, non-empty target, mismatching checksum; off-server copy verified |
@@ -75,7 +75,7 @@ No confirmed code defect remained open after this pass. Documented residual risk
 `docs/accountant-review-package.md` (**OPEN**, no accountant has reviewed anything): customer and supplier refund caps; gross "Payments received" with refunds reported separately; owner-only day closing and review of any manager closings found by the database check; Business Accounts activation requirements (permanent once on, coverage start date, opening balances, input-GST policy, chart of accounts); other accounting points F1-F6, including whether the client needs GST filing exports, e-invoicing or e-way bills (the documents do not say). Business Accounts stays **off** until sign-off.
 
 ## 7. Founder decisions required
-`docs/founder-decision-register.md`: D1 CSP; D2 mandatory owner PIN; D3 accept documented risks; D4 production authorisation; D5 independent security test; D6 manager day-close exception (owner-only stands); D7 refund caps (after accountant); D8 0033 per-shop correction (blocked on data); D9 approving-review count; D10 base-image pinning; D11 hosting and spend. All **OPEN**; none was filled in by engineering. Approved rules stay fixed (D12).
+`docs/founder-decision-register.md`: **D1 CSP: APPROVED (2026-12-27, temporary, first-client readiness phase only; strict CSP stays report-only; independent security test mandatory; no production authorisation). D2 owner PIN: APPROVED (2026-12-27), implemented at first-run setup; existing installs unchanged.** Still **OPEN:** D3 accept documented risks; D4 production authorisation; D5 independent security test (mandatory, scope and spend); D6 manager day-close exception (owner-only stands); D7 refund caps (after accountant); D8 0033 per-shop correction (blocked on data); D9 approving-review count; D10 base-image pinning; D11 hosting and spend. Approved rules stay fixed (D12).
 
 ## 8. Linux and infrastructure rehearsal results
 `docs/linux-host-rehearsal-plan.md` is the executable plan with pass criteria; `scripts/host-preflight.sh` is the read-only host check. **No real Linux host has been used**: clean install, upgrade R1 to R2, rollback after a failed deploy, split images on the host, SSH off-server backup, systemd timer with `ExecStartPost`, monitoring and incident drill, and graceful shutdown on a host are all **OPEN**. Local Docker Desktop and Linux CI results are listed in section 1 and are **not** claimed as host rehearsals.
@@ -99,17 +99,17 @@ There is no code blocker. A human merge reviewer should decide:
 | 5 | Migration 0034 on a copy of a real client database | OPEN |
 | 6 | Database-owner 0033 verification (Production, Staging) | BLOCKED |
 | 7 | Accountant sign-off (refund caps, day close, Business Accounts) | OPEN |
-| 8 | Founder decisions D1, D2, D3, D5, D7, D4 | OPEN |
+| 8 | Founder decisions D3, D5, D7, D4 (D1 and D2 approved 2026-12-27) | OPEN |
 | 9 | Independent security test, or an explicit written acceptance | OPEN |
 | 10 | Real MSG91 delivery with the client's DLT template; WhatsApp only if chosen | BLOCKED (client account) |
 | 11 | Monitoring and alert receiver named and tested | OPEN |
 | 12 | Per-client release authorisation and client acceptance sign-off | OPEN |
 
 ## 12. Practical execution order
-1. **Founder (now, no cost):** read `docs/founder-decision-register.md`; decide D2 and D1; decide D5 (scope and whether to spend); name the database owner.
+1. **Founder (now, no cost):** D1 and D2 are decided. Decide D3 and D5 (scope and whether to spend); name the database owner.
 2. **Database owner:** run the 0033 procedures (section 5); return the redacted record. Founder approves or declines per-shop corrections; apply only approved ones.
 3. **Accountant:** complete the sign-off table in `docs/accountant-review-package.md`; their answers feed D7 and the Business Accounts decision.
-4. **Engineering:** implement any decision that needs code (for example D2 if the founder chooses mandatory PIN at first run) with tests; re-run CI.
+4. **Engineering:** implement any further decision that needs code, with tests; re-run CI. (D2 is implemented; D1 follow-up: enforce the strict CSP before broad rollout.)
 5. **Client's staging server (first approved spend, if any):** run `scripts/host-preflight.sh`, then `docs/linux-host-rehearsal-plan.md` steps 0-10 with two tagged releases, recording each result.
 6. **Security:** commission or formally waive the independent test (D5); close findings.
 7. **Client prerequisites:** domain and DNS, MSG91 DLT template, off-server destination, passphrase custody, alert receiver.

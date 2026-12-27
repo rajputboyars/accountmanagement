@@ -35,6 +35,7 @@ const input = (overrides: Partial<SetupInput> = {}): SetupInput => ({
   shopName: "Setup Flow Traders",
   stateCode: "08",
   ownerName: "First Owner",
+  ownerPin: "4829",
   ownerPhone: phone,
   ...overrides,
 });
@@ -56,9 +57,9 @@ describe("first-administrator flow", () => {
     expect(await rows(users)).toBe(1);
   });
 
-  it("the owner has no PIN and no session until they sign in, and signing in uses a real one-time code", async () => {
+  it("the owner has an approval PIN (set at setup) and no session until they sign in, and signing in uses a real one-time code", async () => {
     const [owner] = await db.owner.select().from(users);
-    expect(owner).toMatchObject({ role: "owner", isActive: true, pinHash: null, phone });
+    expect(owner).toMatchObject({ role: "owner", isActive: true, pinHash: expect.stringMatching(/^\$argon2id\$/), phone });
     expect(await db.owner.select({ n: count() }).from(sessions).where(eq(sessions.userId, owner!.id))).toEqual([{ n: 0 }]);
 
     const sender = new CapturingSender();

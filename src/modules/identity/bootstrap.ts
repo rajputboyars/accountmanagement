@@ -5,9 +5,14 @@ import { defaultPermissionRows } from "@/shared/permissions";
 import { revokeSessionByToken } from "./sessions";
 import { rolePermissions, users } from "./schema";
 
-/** Called by first-run setup inside its transaction: the owner account and default permissions. */
-export async function bootstrapOwner(tx: Transaction, shopId: string, owner: { name: string; phone: string }): Promise<{ ownerId: string }> {
-  const [row] = await tx.insert(users).values({ shopId, name: owner.name, phone: owner.phone, role: "owner" }).returning({ id: users.id });
+/**
+ * Called by first-run setup inside its transaction: the owner account and default permissions. A NEW installation cannot be created
+ * without the owner approval PIN (founder decision D2): the Argon2id hash is stored with the owner row, so no shop created here ever
+ * exists in a state where irreversible actions run without the step-up. Existing shops are untouched.
+ */
+export async function bootstrapOwner(tx: Transaction, shopId: string, owner: { name: string; phone: string; pinHash: string }): Promise<{ ownerId: string }> {
+  if (!owner.pinHash) throw new Error("A new installation needs the owner approval PIN.");
+  const [row] = await tx.insert(users).values({ shopId, name: owner.name, phone: owner.phone, role: "owner", pinHash: owner.pinHash }).returning({ id: users.id });
   await tx.insert(rolePermissions).values(defaultPermissionRows().map((permission) => ({ shopId, ...permission })));
   return { ownerId: row!.id };
 }

@@ -2,7 +2,7 @@ import { count, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit";
 import { seedDefaultUnits } from "@/modules/catalog";
-import { bootstrapOwner, checkSetupToken, phoneSchema } from "@/modules/identity";
+import { bootstrapOwner, checkSetupToken, hashPin, phoneSchema, validatePinStrength } from "@/modules/identity";
 import { getDb, withTransaction } from "@/server/db";
 import { safeEqual } from "@/server/crypto";
 import { getAuthEnv } from "@/server/env";
@@ -29,6 +29,8 @@ export const setupSchema = z.object({
     .or(z.literal("").transform(() => undefined)),
   ownerName: z.string().trim().min(2, "Enter the owner's name.").max(80),
   ownerPhone: phoneSchema,
+  /** Mandatory for a new installation (decision D2). Checked right after the setup token, so token guesses are never short-circuited by it. */
+  ownerPin: z.string().optional(),
 });
 
 export type SetupInput = z.input<typeof setupSchema>;
@@ -53,6 +55,8 @@ export async function runFirstTimeSetup(input: SetupInput & { ip?: string | null
   // wrong tokens count, so a correct first attempt is never refused.
   if (!(await checkSetupToken(input.ip, () => safeEqual(data.setupToken, configuredToken)))) throw new ForbiddenError("The setup token is not correct.");
 
+  validatePinStrength(data.ownerPin ?? ""); // a missing, weak or malformed PIN stops setup before anything is created
+  const pinHash = await hashPin(data.ownerPin!); // slow by design: done before the locked transaction
   return withTransaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('nexora:first-run-setup'))`);
     const [existing] = await tx.select({ shops: count() }).from(shops);
@@ -63,7 +67,7 @@ export async function runFirstTimeSetup(input: SetupInput & { ip?: string | null
       .values({ name: data.shopName, stateCode: data.stateCode, gstin: data.gstin ?? null, settings: { timezone: "Asia/Kolkata", overdueAfterDays: 30 } })
       .returning({ id: shops.id });
     const shopId = shop!.id;
-    const { ownerId } = await bootstrapOwner(tx, shopId, { name: data.ownerName, phone: data.ownerPhone });
+    const { ownerId } = await bootstrapOwner(tx, shopId, { name: data.ownerName, phone: data.ownerPhone, pinHash });
     await seedDefaultUnits(tx, shopId);
     const fy = financialYearLabel(now);
     await tx.insert(numberSeries).values(DOCUMENT_SERIES.map((series) => ({ shopId, series, fy })));
@@ -73,7 +77,7 @@ export async function runFirstTimeSetup(input: SetupInput & { ip?: string | null
       action: "setup.completed",
       entityType: "shop",
       entityId: shopId,
-      after: { shopName: data.shopName, stateCode: data.stateCode, fy, setupToken: data.setupToken },
+      after: { shopName: data.shopName, stateCode: data.stateCode, fy, setupToken: data.setupToken, ownerPinSet: true },
     });
     return { shopId, ownerId };
   });

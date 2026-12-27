@@ -55,7 +55,7 @@ The preflight refuses placeholders, equal owner/app passwords, `SMS_PROVIDER` ot
 1. Keep `SETUP_TOKEN` (32+ random characters) in `deploy/.env` for the first start only.
 2. Open `https://<your-domain>/setup`, enter shop name, state, optional GSTIN, the owner's name and mobile number, and the token.
 3. Remove `SETUP_TOKEN` from `deploy/.env` and run `docker compose ... up -d app`. After a shop exists the setup form is never rendered again: opening `/setup` sends the visitor to `/login`, and the setup action itself refuses a second shop (advisory lock plus a check inside the transaction). A failed attempt (wrong token, or any error part-way) creates nothing and can be retried.
-4. Sign in with the owner's mobile number (code arrives by SMS), then set the owner approval PIN in Settings.
+4. Sign in with the owner's mobile number (code arrives by SMS). The owner approval PIN was chosen on the setup form (mandatory for a new installation); the owner may change it in Settings.
 
 ## 4. Environment variables
 
@@ -236,7 +236,7 @@ Install and verification (run on the client server):
 - [ ] `node scripts/client-preflight.mjs deploy/.env` prints PREFLIGHT OK
 - [ ] build, `up -d db`, `migrate`, `up -d app`, `--profile proxy up -d proxy`; `https://<domain>/api/health` is `ok` with `migrations: current`, `config: ok`
 - [ ] First administrator created at `/setup`; `SETUP_TOKEN` removed; `/setup` now answers "not found"
-- [ ] Owner signed in by SMS and the owner approval PIN set (Settings); a wrong PIN is refused
+- [ ] Owner signed in by SMS and the owner approval PIN set at setup; cancelling a bill without it, or with a wrong one, is refused
 - [ ] Runtime role check as in section 2 of the readiness gate: not superuser, owns nothing, cannot create tables, cannot update `audit_log` or `journals`
 - [ ] First encrypted backup taken, copied off the server, and restored into an empty test database; row counts and balances match
 - [ ] Restart test: reboot the server (or restart the stack) and confirm health returns without help

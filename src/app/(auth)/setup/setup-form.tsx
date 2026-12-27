@@ -74,6 +74,15 @@ export function SetupForm() {
           Owner&apos;s mobile number
           <Input name="ownerPhone" defaultValue={v?.ownerPhone} required type="tel" inputMode="numeric" maxLength={10} autoComplete="tel-national" placeholder="98290 12345" className="h-11" />
         </label>
+        <label className={fieldClass}>
+          Owner approval PIN
+          <Input name="ownerPin" type="password" required inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} maxLength={6} autoComplete="new-password" className="h-11 tracking-widest" />
+          <span className="text-xs font-normal text-muted-foreground">4 to 6 digits, chosen by the owner. Needed to cancel bills, reverse payments, reopen a day and change staff. Not 1234 or 1111.</span>
+        </label>
+        <label className={fieldClass}>
+          Confirm PIN
+          <Input name="confirmPin" type="password" required inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} maxLength={6} autoComplete="new-password" className="h-11 tracking-widest" />
+        </label>
         <label className={`${fieldClass} sm:col-span-2`}>
           Setup token
           <Input name="setupToken" type="password" required autoComplete="off" spellCheck={false} className="h-11 font-mono" />

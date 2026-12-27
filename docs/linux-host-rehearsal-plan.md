@@ -12,7 +12,7 @@
 ## 1. Clean install of R1 (`scripts/deploy.sh install --env deploy/.env`)
 Pass when: preflight prints `PREFLIGHT OK`; both images build (`nexora:<R1>` and `nexora-migrate:<R1>`); all migrations apply; grants verified; `SMOKE TEST PASSED (10 checks)`; `docker compose ps` shows `app` healthy.
 Then HTTPS: `docker compose ... --profile proxy up -d proxy`, wait for the certificate, run `SMOKE_INSECURE=0 SETUP_EXPECT=open node scripts/smoke-test.mjs https://<domain>`. Pass when the checks pass over the real domain with a publicly trusted certificate.
-Then first run: `/setup` with `SETUP_TOKEN`, remove `SETUP_TOKEN`, restart, sign in by SMS (the client install refuses test senders, so use a rehearsal MSG91 account and a phone number you control; never a real client number), set the owner PIN, re-run the smoke test: it must report setup closed.
+Then first run: `/setup` with `SETUP_TOKEN`, choose an owner approval PIN on the form (setup is refused without one), remove `SETUP_TOKEN`, restart, sign in by SMS (the client install refuses test senders, so use a rehearsal MSG91 account and a phone number you control; never a real client number), confirm cancelling a test bill asks for the PIN and refuses a wrong one, re-run the smoke test: it must report setup closed.
 
 ## 2. Separate runtime and migration images
 Pass when: `docker image inspect nexora:<R1>` has no `drizzle-kit` or `typescript` (`docker run --rm --entrypoint sh nexora:<R1> -c 'ls node_modules | grep -E "^(drizzle-kit|typescript|tsx)$"'` prints nothing); the app container runs as `node` (`docker exec <app> id -un`); `migrate` runs from `nexora-migrate:<R1>` and exits 0; the app container never receives `DATABASE_MIGRATION_URL` (`docker exec <app> env | grep -c MIGRATION` prints 0).
