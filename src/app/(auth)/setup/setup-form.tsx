@@ -18,6 +18,17 @@ const STATES: [string, string][] = [
   ["36", "Telangana"], ["37", "Andhra Pradesh"], ["38", "Ladakh"],
 ];
 
+/**
+ * Convenience only (the server validates the PIN again): keeps the box to digits 0-9 and at most 6 of them, whether the value arrives by
+ * typing, paste, drag-and-drop, autofill or a phone keyboard. maxLength is deliberately not set on the boxes, because the browser would cut a paste to six characters before this runs ("abc123456" would lose its digits). Runs on every input event, so a pasted "48-29 abc" becomes "4829".
+ */
+const PIN_MAX_DIGITS = 6;
+function keepDigitsOnly(event: React.FormEvent<HTMLInputElement>) {
+  const input = event.currentTarget;
+  const cleaned = input.value.replace(/\D/g, "").slice(0, PIN_MAX_DIGITS);
+  if (cleaned !== input.value) input.value = cleaned;
+}
+
 const fieldClass = "flex flex-col gap-2 text-sm font-medium text-foreground";
 
 function SubmitButton() {
@@ -76,12 +87,12 @@ export function SetupForm() {
         </label>
         <label className={fieldClass}>
           Owner approval PIN
-          <Input name="ownerPin" type="password" required inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} maxLength={6} autoComplete="new-password" className="h-11 tracking-widest" />
+          <Input name="ownerPin" type="password" required onInput={keepDigitsOnly} inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} autoComplete="new-password" className="h-11 tracking-widest" />
           <span className="text-xs font-normal text-muted-foreground">4 to 6 digits, chosen by the owner. Needed to cancel bills, reverse payments, reopen a day and change staff. Not 1234 or 1111.</span>
         </label>
         <label className={fieldClass}>
           Confirm PIN
-          <Input name="confirmPin" type="password" required inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} maxLength={6} autoComplete="new-password" className="h-11 tracking-widest" />
+          <Input name="confirmPin" type="password" required onInput={keepDigitsOnly} inputMode="numeric" pattern="[0-9]{4,6}" minLength={4} autoComplete="new-password" className="h-11 tracking-widest" />
         </label>
         <label className={`${fieldClass} sm:col-span-2`}>
           Setup token
