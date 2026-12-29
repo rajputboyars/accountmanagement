@@ -3,11 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { accountBalances, activateBusinessAccounts, recordOpeningBalances, trialBalance } from "@/modules/accounting";
-import { closeDay, getCashbook, recordExpense } from "@/modules/cashbook";
+import { closeDay, getCashbook, recordExpense, reopenDay } from "@/modules/cashbook";
 import { createProduct } from "@/modules/catalog";
 import { recordOpeningStock } from "@/modules/inventory";
 import { createCustomer } from "@/modules/parties";
@@ -54,15 +54,35 @@ function sh(script: string, env: Record<string, string> = {}) {
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 }
 
-async function digest(pool: Pool): Promise<Record<string, string>> {
+type Queryable = Pool | PoolClient;
+async function digest(pool: Queryable): Promise<Record<string, string>> {
   const tables = (await pool.query("select tablename from pg_tables where schemaname = 'public' order by 1")).rows.map((r) => r.tablename as string);
   const out: Record<string, string> = {};
   for (const t of tables) out[t] = (await pool.query(`select count(*) || ':' || coalesce(md5(string_agg(x::text, '|' order by x::text)), '') as d from "${t}" x`)).rows[0].d;
   return out;
 }
 
+/** Everything a restore must bring back besides the rows: migration history, triggers (the append-only protections), indexes,
+ * constraints (primary, foreign, unique, check) and the current value of every identity sequence. */
+async function fingerprint(pool: Queryable) {
+  const list = async (text: string) => (await pool.query(text)).rows.map((r) => Object.values(r).join("|"));
+  return {
+    data: await digest(pool),
+    migrations: await list("select count(*) || ':' || coalesce(md5(string_agg(x::text, '|' order by x::text)), '') from drizzle.__drizzle_migrations x"),
+    triggers: await list("select tgrelid::regclass::text, tgname, pg_get_triggerdef(oid) from pg_trigger where not tgisinternal order by 1, 2"),
+    indexes: await list("select schemaname || '.' || indexname, indexdef from pg_indexes where schemaname in ('public', 'drizzle') order by 1"),
+    constraints: await list("select conrelid::regclass::text, conname, contype, pg_get_constraintdef(oid) from pg_constraint where connamespace in ('public'::regnamespace, 'drizzle'::regnamespace) order by 1, 2"),
+    sequences: await list("select schemaname || '.' || sequencename, coalesce(last_value::text, 'null') from pg_sequences where schemaname in ('public', 'drizzle') order by 1"),
+  };
+}
+type Fingerprint = Awaited<ReturnType<typeof fingerprint>>;
+const identitySequences = ["public.audit_log_id_seq", "public.stock_movements_id_seq", "public.ledger_entries_id_seq", "public.journal_lines_id_seq", "public.journals_seq_seq"];
+const sequenceValues = (fp: Fingerprint) => Object.fromEntries(fp.sequences.map((row) => { const [name, value] = row.split("|"); return [name!, value === "null" ? 0 : Number(value)]; })) as Record<string, number>;
+
 const target = `bkb_dst_${randomBytes(4).toString("hex")}`;
 let sourceDigest: Record<string, string> = {};
+let sourceFingerprint: Fingerprint;
+let emptyDatabase = "";
 let latest = "";
 let ownerToken = "";
 let admin: Pool;
@@ -103,15 +123,19 @@ beforeAll(async () => {
   const book = await getCashbook(owner, today);
   await closeDay(owner, { businessDate: today, counted: (book.expectedPaise / 100).toFixed(2) });
   sourceDigest = await digest(db.ownerPool);
+  sourceFingerprint = await fingerprint(db.ownerPool);
 
   admin = new Pool({ connectionString: hostOwnerUrl("postgres"), max: 1 });
   await admin.query(`CREATE DATABASE ${target}`);
+  emptyDatabase = `bkb_empty_${randomBytes(4).toString("hex")}`;
+  await admin.query(`CREATE DATABASE ${emptyDatabase}`);
   restored = new Pool({ connectionString: hostOwnerUrl(target), max: 2 });
 }, 600_000);
 
 afterAll(async () => {
   await restored?.end();
   await admin?.query(`DROP DATABASE IF EXISTS ${target}`).catch(() => undefined);
+  if (emptyDatabase) await admin?.query(`DROP DATABASE IF EXISTS ${emptyDatabase}`).catch(() => undefined);
   await admin?.end();
   if (image) spawnSync("docker", ["run", "--rm", "-v", `${dockerPath(work)}:/work`, image, "bash", "-c", "rm -rf /work/*"], { timeout: 60_000 });
   rmSync(work, { recursive: true, force: true });
@@ -136,9 +160,71 @@ describe("backup and restore drill with representative business data", () => {
     expect(restore.code, restore.out).toBe(0);
     expect(await digest(restored), "every table of the restore equals the source").toEqual(sourceDigest);
     expect(await digest(db.ownerPool), "restoring did not alter the original database").toEqual(sourceDigest);
+    // Not only the rows: the whole structure that protects them.
+    const restoredFingerprint = await fingerprint(restored);
+    expect(restoredFingerprint.migrations, "migration history identical").toEqual(sourceFingerprint.migrations);
+    expect(restoredFingerprint.triggers, "every trigger restored").toEqual(sourceFingerprint.triggers);
+    expect(restoredFingerprint.indexes, "every index restored").toEqual(sourceFingerprint.indexes);
+    expect(restoredFingerprint.constraints, "every constraint restored").toEqual(sourceFingerprint.constraints);
+    expect(restoredFingerprint.sequences, "every identity sequence at the same value").toEqual(sourceFingerprint.sequences);
+    // Guard the guard: the source must really contain what is being compared (an empty list would make "equal" meaningless).
+    const triggerNames = sourceFingerprint.triggers.map((row) => row.split("|")[1]);
+    for (const name of ["ledger_entries_append_only", "ledger_entries_no_truncate", "stock_movements_append_only", "audit_log_append_only"]) expect(triggerNames, name).toContain(name);
+    expect(sourceFingerprint.indexes.some((row) => row.includes("journal_lines_account_id_idx")), "0034 index present").toBe(true);
+    expect(sourceFingerprint.constraints.filter((row) => row.split("|")[2] === "f").length, "foreign keys present").toBeGreaterThan(40);
+    expect(sourceFingerprint.constraints.filter((row) => row.split("|")[2] === "p").length, "primary keys present").toBeGreaterThan(40);
+    const values = sequenceValues(sourceFingerprint);
+    for (const name of identitySequences) expect(values[name], `${name} has been used`).toBeGreaterThan(0);
     const check = sh(`psql "$U" -v ON_ERROR_STOP=1 -q -f /scripts/verify-restore.sql 2>&1`, { U: ownerUrl(target) });
     expect(check.out).toMatch(/RESTORE CHECK PASSED/);
   }, 400_000);
+
+  it("an incomplete, altered or empty restore cannot pass the same comparison", async () => {
+    const client = await restored.connect();
+    const mutate = async (statement: string) => {
+      await client.query("begin");
+      try {
+        await client.query(statement);
+        return await fingerprint(client);
+      } finally {
+        await client.query("rollback");
+      }
+    };
+    try {
+      const missing = await mutate("delete from sessions where id = (select id from sessions limit 1)");
+      expect(missing.data.sessions, "a missing row is detected").not.toBe(sourceFingerprint.data.sessions);
+      const altered = await mutate("update products set name = name || ' (altered)'");
+      expect(altered.data.products, "an altered row is detected").not.toBe(sourceFingerprint.data.products);
+      const noTrigger = await mutate("drop trigger audit_log_append_only on audit_log");
+      expect(noTrigger.triggers, "a missing append-only trigger is detected").not.toEqual(sourceFingerprint.triggers);
+      const noIndex = await mutate("drop index journal_lines_account_id_idx");
+      expect(noIndex.indexes, "a missing index is detected").not.toEqual(sourceFingerprint.indexes);
+      const noConstraint = await mutate("alter table invoices drop constraint " + (sourceFingerprint.constraints.find((row) => row.startsWith("invoices|") && row.split("|")[2] === "p")!.split("|")[1]) + " cascade");
+      expect(noConstraint.constraints, "a missing primary key is detected").not.toEqual(sourceFingerprint.constraints);
+      // A sequence change is not transactional, so this probe puts the value back itself.
+      const original = sequenceValues(sourceFingerprint)["public.ledger_entries_id_seq"]!;
+      await client.query("select setval('ledger_entries_id_seq', 1, false)");
+      try {
+        expect((await fingerprint(client)).sequences, "a reset identity sequence is detected").not.toEqual(sourceFingerprint.sequences);
+      } finally {
+        await client.query("select setval('ledger_entries_id_seq', $1, true)", [original]);
+      }
+    } finally {
+      client.release();
+    }
+    expect(await fingerprint(restored), "the probes were rolled back: the restored copy is unchanged").toEqual(sourceFingerprint);
+
+    // An empty database (nothing restored) matches nothing and fails the reconciliation script.
+    const empty = new Pool({ connectionString: hostOwnerUrl(emptyDatabase), max: 1 });
+    try {
+      expect(await digest(empty)).not.toEqual(sourceDigest);
+    } finally {
+      await empty.end();
+    }
+    const check = sh(`psql "$U" -v ON_ERROR_STOP=1 -q -f /scripts/verify-restore.sql 2>&1`, { U: ownerUrl(emptyDatabase) });
+    expect(check.code, check.out).not.toBe(0);
+    expect(check.out).not.toMatch(/RESTORE CHECK PASSED/);
+  }, 120_000);
 
   it("the application runs on the restored copy: health, sign-in session, books and cashbook agree", async () => {
     const grants = spawnSync(process.execPath, ["scripts/apply-app-grants.mjs"], { encoding: "utf8", env: { ...process.env, DATABASE_MIGRATION_URL: hostOwnerUrl(target) } });
@@ -153,6 +239,43 @@ describe("backup and restore drill with representative business data", () => {
     const cashbook = await getCashbook(session!, today);
     expect(cashbook.closing?.status).toBe("closed");
     expect(cashbook.closing?.countedCashPaise).toBe((cash?.debitPaise ?? 0) - (cash?.creditPaise ?? 0));
+
+    // The closed day is still closed after the restore (the day lock state came back with the data).
+    await expect(recordExpense(session!, { idempotencyKey: key(), businessDate: today, category: "transport", amount: "10", method: "cash" })).rejects.toThrow(/closed/i);
+
+    // The application role can WRITE: reopen the day (audit), then a credit sale (invoice, ledger, stock, journals, audit, numbering).
+    const seqBefore = sequenceValues(await fingerprint(restored));
+    const maxBefore = Number((await restored.query("select max(id)::text as m from ledger_entries")).rows[0].m);
+    await reopenDay(session!, today, { reason: "Restore drill: recount" });
+    const productId = (await restored.query("select id from products where sku = 'DRL-1'")).rows[0].id as string;
+    const customerId = (await restored.query("select id from customers where name = 'Drill Buyer'")).rows[0].id as string;
+    const input = { customerId, lines: [{ productId, unit: "pc", quantity: "2" }], payments: { cash: "100" } } as unknown as BillInput;
+    const preview = await previewBill(session!, input);
+    const sale = await createInvoice(session!, { ...input, idempotencyKey: key(), expectedTotalPaise: preview.totals.totalPaise, expectedRates: preview.expectedRates });
+    expect(sale.id).toBeTruthy();
+    const numbers = (await restored.query("select count(*)::int n, count(distinct (shop_id, number))::int d from invoices")).rows[0];
+    expect(numbers.n, "invoice numbers stay unique after the restore").toBe(numbers.d);
+    const seqAfter = sequenceValues(await fingerprint(restored));
+    for (const name of identitySequences) expect(seqAfter[name]!, `${name} advanced and produced no duplicate`).toBeGreaterThan(seqBefore[name]!);
+    expect(Number((await restored.query("select min(id)::text as m from ledger_entries where id > $1", [maxBefore])).rows[0].m), "new ledger ids continue after the restored ones").toBeGreaterThan(maxBefore);
+    expect(Number((await restored.query("select count(*) - count(distinct id) as dup from stock_movements")).rows[0].dup)).toBe(0);
+    const books = await trialBalance(session!, today);
+    expect(books.balanced, "the books still balance after a post-restore sale").toBe(true);
+
+    // Append-only protections still work on the restored copy: by trigger for the owner, by privilege for the application role.
+    const frozen = await digest(restored);
+    const app = new Pool({ connectionString: process.env.APP_DATABASE_URL, max: 1 });
+    try {
+      await expect(app.query("update ledger_entries set debit_paise = debit_paise + 1")).rejects.toThrow();
+      await expect(app.query("delete from audit_log")).rejects.toThrow();
+    } finally {
+      await app.end();
+    }
+    await expect(restored.query("update ledger_entries set debit_paise = debit_paise + 1")).rejects.toThrow();
+    await expect(restored.query("delete from stock_movements")).rejects.toThrow();
+    await expect(restored.query("delete from audit_log")).rejects.toThrow();
+    await expect(restored.query("truncate ledger_entries")).rejects.toThrow();
+    expect(await digest(restored), "the refused attempts changed nothing").toEqual(frozen);
     await closeDb();
   }, 300_000);
 });

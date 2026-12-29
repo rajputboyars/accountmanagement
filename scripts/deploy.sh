@@ -32,6 +32,18 @@ wait_health() { # up to $1 seconds for database ok + migrations current + config
 }
 smoke() { SETUP_EXPECT="$1" CRON_SECRET="$(getvar CRON_SECRET)" EXPECT_VERSION="$NEXORA_VERSION" node scripts/smoke-test.mjs "$local_url"; }
 current_version() { dc ps --format '{{.Image}}' app 2>/dev/null | head -1 | sed 's/.*://' || true; }
+# The image the RUNNING container was created from (its id), which stays the same even after a rebuild moves the tag.
+running_image_id() { local c; c="$(dc ps -q app 2>/dev/null | head -1)"; [ -n "$c" ] || return 0; docker inspect --format '{{.Image}}' "$c" 2>/dev/null | sed 's/^sha256://' || true; }
+# Keep the running release under an IMMUTABLE tag (its image id is part of the name) before anything is built: a rebuild of the same
+# release tag (upgrade --force) would otherwise overwrite the only image a rollback can return to. Prints the retained tag.
+retain_image() {
+  local id; id="$(running_image_id)"
+  [ -n "$id" ] || id="$(docker image inspect "nexora:$1" --format '{{.Id}}' 2>/dev/null | sed 's/^sha256://')"
+  [ -n "$id" ] || return 1
+  local name="${1%-img*}-img${id:0:12}"
+  docker tag "$id" "nexora:$name" >/dev/null 2>&1 || return 1
+  printf '%s' "$name"
+}
 preflight() { node scripts/client-preflight.mjs "$envfile" || die "preflight refused this configuration (names and rules are listed above)"; }
 migrate() {
   dc up -d db; echo "waiting for the database..."; dc up -d --wait db >/dev/null || die "the database did not become healthy"
@@ -69,12 +81,13 @@ case "$cmd" in
   upgrade)
     preflight
     prev="$(current_version)"; [ -n "$prev" ] || die "no running installation found for project $COMPOSE_PROJECT_NAME: use install"
-    [ "$prev" != "$NEXORA_VERSION" ] || [ "$force" = 1 ] || die "NEXORA_VERSION is already $prev: set a new release tag in $envfile (or --force to rebuild the same tag)"
+    [ "$prev" != "$NEXORA_VERSION" ] || [ "$force" = 1 ] || die "NEXORA_VERSION is already $prev: set a new release tag in $envfile (or --force to rebuild the same tag; the running image is kept under an immutable tag for rollback)"
     echo "Taking and verifying a backup before changing anything..."
     dc --profile ops run --rm backup || die "the pre-upgrade backup failed or did not verify. Nothing was changed."
+    kept="$(retain_image "$prev")" || die "the running release image ($prev) could not be preserved for rollback. Nothing was changed."
     dc build app migrate || die "image build failed. The running version ($prev) was not touched."
     migrate
-    printf '%s\n' "$prev" > deploy/.previous-version
+    printf '%s\n' "$kept" > deploy/.previous-version
     dc up -d app || die "the new container did not start. Roll back with: scripts/deploy.sh rollback"
     wait_health 120 || die "version $NEXORA_VERSION is not healthy. Roll back the application with: scripts/deploy.sh rollback (the database stays migrated; see docs/client-deployment.md section 9)"
     smoke closed || die "smoke test failed after upgrade. Roll back with: scripts/deploy.sh rollback"
@@ -83,6 +96,8 @@ case "$cmd" in
   rollback)
     prev="$(cat deploy/.previous-version 2>/dev/null || true)"; [ -n "$prev" ] || die "no previous version recorded (deploy/.previous-version): pass NEXORA_VERSION=<tag> in the environment to choose one"
     docker image inspect "nexora:$prev" >/dev/null 2>&1 || die "image nexora:$prev no longer exists on this server: rebuild it from its release tag, or restore the database backup"
+    target_id="$(docker image inspect "nexora:$prev" --format '{{.Id}}' 2>/dev/null | sed 's/^sha256://')"; now_id="$(running_image_id)"
+    [ -z "$now_id" ] || [ "$now_id" != "$target_id" ] || die "the previous release image is identical to the one already running, so a rollback would change nothing (a rebuild of the same code, or the rollback was already done). Fix the cause in the data or configuration, or rebuild an older release from its Git tag and set NEXORA_VERSION to it. Nothing was changed."
     NEXORA_VERSION="$prev" dc up -d app || die "the previous image did not start"
     NEXORA_VERSION="$prev" wait_serving 120 || die "the previous version $prev is not serving (database or configuration check failed above). Inspect: docker compose -p $COMPOSE_PROJECT_NAME logs app; if the database must go back too, restore the pre-upgrade backup (docs/backup-recovery.md)"
     note "ROLLED BACK application to $prev"; echo "Application is running $prev. The database was NOT reverted. If data must also go back, restore the pre-upgrade backup (docs/backup-recovery.md)."

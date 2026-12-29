@@ -32,6 +32,12 @@ jobs:
       - run: npm run typecheck
       - run: npm run db:check
       - run: npm test
+      # The strict nonce CSP is report-only (decision D1), but the smoke test of every client install checks the sign-in page against it.
+      # This builds and serves the real application with GENERATED synthetic settings (throwaway PostgreSQL container, no SMS, no
+      # secrets, no external service) and checks the real pages, so a framework or layout change that breaks the allowed script hash
+      # fails here, in review, and not on a client's server.
+      - name: Build, serve and check the strict CSP against the real pages
+        run: bash scripts/ci-csp-smoke.sh
       # Advisories are published at any time, so a release (audit: false) is never blocked by a new one; the pull
       # request that proposed the change was.
       - name: Audit production dependencies
