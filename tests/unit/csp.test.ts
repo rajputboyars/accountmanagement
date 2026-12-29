@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { POST as reportCsp } from "@/app/api/csp-report/route";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
-import { enforcedCsp, newNonce, reportOnlyCsp } from "@/server/csp";
+import { enforcedCsp, NEXT_TIMING_SCRIPT_HASH, newNonce, reportOnlyCsp } from "@/server/csp";
 
 describe("content security policy", () => {
   it("enforces an origin allowlist for every resource type: nothing loads from, or connects to, another origin", () => {
@@ -21,11 +21,11 @@ describe("content security policy", () => {
     expect(readFileSync("src/proxy.ts", "utf8")).not.toMatch(/set\("Content-Security-Policy"/);
   });
 
-  it("builds the report-only policy with the request's nonce, no wildcard and no unsafe-eval in production", () => {
+  it("builds the strict report-only policy: this site, the request's nonce and one hashed inline script; no strict-dynamic, wildcard, unsafe-inline or unsafe-eval in production", () => {
     const nonce = newNonce();
     const policy = reportOnlyCsp(nonce, false);
-    expect(policy).toContain(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`);
-    expect(policy).not.toMatch(/\*|unsafe-eval|script-src[^;]*unsafe-inline/);
+    expect(policy).toContain(`script-src 'self' 'nonce-${nonce}' '${NEXT_TIMING_SCRIPT_HASH}'; style-src`);
+    expect(policy).not.toMatch(/\*|unsafe-eval|strict-dynamic|script-src[^;]*unsafe-inline/);
     for (const directive of ["default-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "report-uri /api/csp-report"]) expect(policy).toContain(directive);
     expect(reportOnlyCsp(nonce, true)).toContain("'unsafe-eval'");
   });
@@ -37,7 +37,8 @@ describe("content security policy", () => {
   it("keeps the theme script a file whose storage key matches the app's, with no inline script in the layout", () => {
     expect(readFileSync("public/theme-init.js", "utf8")).toContain(`"${THEME_STORAGE_KEY}"`);
     const layout = readFileSync("src/app/layout.tsx", "utf8");
-    expect(layout).toContain('src="/theme-init.js"');
+    expect(layout).toContain('<script src="/theme-init.js" />'); // a plain file script, not the next/script loader (its nonce caused a dev hydration warning)
+    expect(layout).not.toMatch(/next\/script|<Script\b/);
     expect(layout).not.toContain("dangerouslySetInnerHTML");
   });
 

@@ -12,8 +12,9 @@ url="${NEXORA_URL:?set NEXORA_URL (https://the-client-domain)}"; url="${url%/}"
 problems=()
 add() { problems+=("$1"); }
 
-health="$(curl -fsS -m 10 "$url/api/health" 2>/dev/null)" || health=""
-case "$health" in *'"status":"ok"'*'"migrations":"current"'*|*'"migrations":"current"'*'"status":"ok"'*) ;; *) add "Health check is not ok: ${health:-no answer from $url}. See docs/operations-runbook.md section Incidents." ;; esac
+health="$(curl -sS -m 10 "$url/api/health" 2>/dev/null)" || health="" # no -f: a 503 body says which part is down (database, migrations) instead of reading as "no answer"
+hmsg="${health:0:200}"; [ -n "$hmsg" ] || hmsg="no answer from $url"
+case "$health" in *'"status":"ok"'*'"migrations":"current"'*|*'"migrations":"current"'*'"status":"ok"'*) ;; *) add "Health check is not ok: $hmsg. See docs/operations-runbook.md section Incidents." ;; esac
 
 if [ -n "${CRON_SECRET:-}" ]; then
   detail="$(curl -sS -m 10 -H "Authorization: Bearer $CRON_SECRET" "$url/api/ops/status" 2>/dev/null)" || detail=""

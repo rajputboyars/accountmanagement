@@ -1,120 +1,128 @@
 # Final client readiness report
 
-Date: 2026-12-27. Branch `release/client-readiness-2026-12-25`, pull request 5 (draft). Based on commit `227adcc`; the commit that adds this file is the one that pushes it. **This report is not merge approval, not client-onboarding approval and not production approval.** Passing tests and green CI are evidence about the code only.
+Date: 2026-12-28. Branch `release/client-readiness-2026-12-25`, HEAD and origin both `ac465bc`; pull request 5 (draft, base `master`, mergeable, not merged; 33 commits and 224 files against `origin/master`; the local `master` ref is stale, compare with `origin/master`). **This report is not merge approval, not client-onboarding approval and not production approval, and it does not approve any founder decision.** Everything below was run locally on synthetic data; nothing touched Production, Staging, real client data, real SMS or WhatsApp, or any paid service. Nothing is pushed. **Update 2026-12-29:** the working tree described in section 4 is committed locally in one closure commit on top of `ac465bc` (not pushed; no CI has run on it); see `docs/PROJECT_CLOSURE_GUIDE.md` for the consolidated status and evidence.
 
-Classification used throughout: **PASS** = supported by actual evidence; **FAIL** = confirmed defect; **OPEN** = work not completed; **BLOCKED** = needs an external person, permission or infrastructure.
+Statuses: **PASS** verified with sufficient evidence; **PARTIAL** some verification done, important evidence remains; **BLOCKED** needs external access, authority or input; **FAIL** a defect or failed requirement remains; **NOT RUN** nothing done. A document or an automated test alone is never PASS for a real-world requirement.
 
-## Three separate milestones
-
-| Milestone | Verdict | Why |
+## 1. Three separate milestones (one is never approval for another)
+| Milestone | Verdict | Basis |
 |---|---|---|
-| 1. Ready for human merge review | **READY** (see section 10 for the conditions a reviewer still decides) | Code complete for what could be done safely; CI green; ruleset enforces the check |
-| 2. Ready for client onboarding | **NOT READY** | Real-host rehearsal OPEN; database-owner 0033 check BLOCKED; accountant sign-off OPEN; founder decisions D3/D5 OPEN |
-| 3. Ready for production deployment | **NOT READY** | Everything in milestone 2, plus independent security testing, CSP decision, real SMS/WhatsApp delivery and per-client release authorisation |
+| Technical completion of what can be done locally | **DONE for local work** (section 2); external items remain | Workstreams 1 to 11 |
+| 1. Ready for human merge review | **READY** (a reviewer can now review it; this is not an authorisation to merge or deploy) | CI green on `ac465bc`; full suites pass (section 3); lint, typecheck, `db:check` clean; no confirmed defect open |
+| 2. Ready for client onboarding | **NOT READY** | Real host rehearsal, D3 and the D5 path, accountant sign-off, 0033 owner check, client MSG91/DLT, off-server backup, alert receiver |
+| 3. Ready for production deployment | **NOT READY** | Everything in 2, plus D4 (OPEN), an independent security test or written waiver, 0034 on a copy of a real client database, real SMS delivery, the final gate (section 9) |
 
-## 1. Verified code and test results
+## 2. Eleven workstreams
+| # | Workstream | Status | Done (evidence) | Files | Remaining / external |
+|---|---|---|---|---|---|
+| 1 | Docs corrections, diff review, CI | **PASS** | Migration transaction wording corrected in `scripts/deploy.sh`, `docs/deployment.md`, `docs/client-deployment.md` (verified in `drizzle-orm` 0.45.4 `pg-core/dialect.js:60-61`; `drizzle-kit migrate` 0.31.11 imports the installed node-postgres migrator): all pending migrations of one run share one transaction. Run IDs mapped to commits through GitHub. CI success on `ac465bc` (run 52257386945). No `src` change since the last reviewed commit | section 4 | Human review of PR 5 |
+| 2 | Linux installation rehearsal | **PARTIAL** | Real `deploy.sh install` on Docker Desktop with generated synthetic secrets: 10-check smoke test, non-root, no secrets in logs, database and app restart recovery, failed upgrade then rollback, systemd unit and timer syntax verified | `docs/first-client-installation-runbook.md`, `docs/linux-host-rehearsal-plan.md` | **A real Linux host** (systemd run, public HTTPS, reboot, host permissions, second release): BLOCKED on a server (D11) |
+| 3 | Backup, restore, DR | **PARTIAL** | Representative business database backed up, restored into a separate database (all tables identical, source unchanged), reconciliation passes, app runs on the restore; the same encrypted backup restored into the container stack and a second app container passed the smoke test; failure handling by existing tests | `tests/db/backup-restore-business-data.test.ts` | Not a second physical machine; no off-server destination; ssh/scp and systemd run unproven; recovery time untested |
+| 4 | Migration 0034 business-data compatibility | **PARTIAL** | 0034 is exactly 20 `CREATE INDEX` statements; a business scenario survives it (every table's rows and content hashes, constraints, totals, journals); an interrupted run (connection killed) and a failing statement leave the database unchanged; app and health work afterwards; PG16 and PG18 | `tests/db/migration-0034-business-data.test.ts` | A copy of a **real** client database (BLOCKED, client data) |
+| 5 | 0033 owner verification | **BLOCKED** | Ready-to-send request with exact expected outputs, stop conditions and return format; queries A0 to A9 run read-only on synthetic data; no Production or Staging access used | `docs/migration-0033-owner-request.md`, `docs/migration-0033-day-close-verification.md` | The database owner must run it (D8) |
+| 6 | Accountant review package | **BLOCKED** | Package with code-labelled behaviour, 8 areas, GST items, an executed-evidence table (195 financial tests, 24 files; gross collections and separate refunds verified by test), blank sign-off; no rule changed, Business Accounts stays off | `docs/accountant-signoff.md` | Accountant's review and signature (external) |
+| 7 | Independent security readiness | **PARTIAL** | 218 security-related tests pass; production audit 0 vulnerabilities; enforced CSP unchanged (D1); the hydration warning is a development-only issue, **now fixed in code on 2026-12-29** (plain theme script instead of `next/script`), the strict nonce policy is still report-only under D1 and now has no `'strict-dynamic'` and one hashed inline script, and `scripts/smoke-test.mjs` checks the sign-in page's scripts against it; tester scope, severity and remediation format | `docs/security-test-scope.md`, `docs/csp-investigation.md` | The independent test (D5 OPEN); strict CSP not enforced (no approval, no reviewed implementation) |
+| 8 | Integrations | **PARTIAL** | Mocks and code reviewed; O2 boundary confirmed on the installed stack (no payment-gateway route); O1 internal events, notifications and audit implemented; WhatsApp status callbacks idempotent by construction; nothing sent | `docs/integration-readiness.md` | Client MSG91/DLT account and a real delivery; WhatsApp only if chosen |
+| 9 | Deployment automation and installation package | **PARTIAL** | Fail-safe behaviour proven (missing env, placeholders, console SMS, demo switch, wrong database password); runbook, infrastructure and acceptance checklists; automation-versus-approval table | `docs/first-client-installation-runbook.md` | Real-host steps (runbook section 6) |
+| 10 | Monitoring and operations | **PARTIAL** | `ops-check.sh` exercised with a mock receiver across 8 scenarios; one defect fixed (a 503 reported as "no answer"); coverage matrix and gaps | `scripts/ops-check.sh`, `docs/monitoring-readiness.md` | Real alert receiver and external uptime checker (client; no paid service approved); no memory, restart-loop, auth-anomaly or error-rate alerts |
+| 11 | Final audit, decisions, gate | **PASS** (as a deliverable; its conclusions are the open items) | This report, `docs/founder-decision-briefs.md`, defect and dependency registers, final gate | this file, `docs/founder-decision-briefs.md` | Your decisions and the inputs in section 8 |
 
-| Check | Result | Evidence class |
+### The eight readiness areas
+| Area | Status | Why |
 |---|---|---|
-| Full test suite, PostgreSQL 16 | **PASS** 146 files, 1,230 tests | local (Windows Docker Desktop) |
-| Full test suite, PostgreSQL 18 | **PASS** 146 files, 1,230 tests | local (Windows Docker Desktop) |
-| ESLint, `tsc --noEmit`, `drizzle-kit check` | **PASS** | local |
-| `npm audit --omit=dev` | **PASS** 0 vulnerabilities (11 moderate in development tooling only, not in the runtime image) | local and CI |
-| Shell scripts: syntax and mode | **PASS** all 11 `scripts/*.sh` are mode `100755` and pass `bash -n` | local |
-| Linux CI on `227adcc` (previous commit) | **PASS** run 52108762176: 144 files, 1,224 tests | GitHub Actions, Ubuntu |
-| Linux CI on the commit that adds this report | **OPEN** until the run finishes (see section 2) | GitHub Actions |
-| Windows Docker Desktop rehearsal with split images: install, 35 migrations, grants, 10-check smoke test, graceful stop (exit 0, pool closed) | **PASS (disposable, 2026-12-27)** | local; **not** a Linux host |
+| Environment separation | PARTIAL | Fail-closed `APP_ENV`, demo switches refused, preflight proven on the stack; Production, Staging and Preview configuration not verifiable here (BLOCKED, database owner) |
+| Application and infrastructure security | PARTIAL | No confirmed defect; D5 OPEN; CSP temporary (D1) |
+| Database and migration readiness | PARTIAL | 35 migrations on PG16 and PG18; 0034 proven on representative synthetic data; 0033 on real databases BLOCKED |
+| Backup and disaster recovery | PARTIAL | Drill on one server; no off-server copy or second machine |
+| Business workflows and financial correctness | BLOCKED | Tested, but no accountant review |
+| External integrations | BLOCKED | Needs the client's accounts |
+| Deployment automation | PARTIAL | Container rehearsal; no real host |
+| Monitoring and operations | PARTIAL | Checks work locally; no receiver, no external checker, known gaps |
 
-New tests in this pass: `tests/db/migration-0034-upgrade.test.ts` (0034 over a database holding data: rows untouched, all 20 indexes valid, planner uses one, second run a no-op); `tests/unit/host-preflight.test.ts` (honest host check); earlier in the pass `tests/security/demo-policy.test.ts`, `tests/security/server-actions-runtime.test.ts` and the Dockerfile assertions in `tests/unit/deploy-config.test.ts`.
-
-## 2. Current PR and CI state
-
-| Item | State |
-|---|---|
-| PR | #5, **draft**, open, mergeable; not merged, not closed, auto-merge off |
-| Diff against `master` | 30 commits before this report's commit; about 210 files (cumulative: includes PR #4's history and the earlier demo and deployment work, then the production-readiness work, the CI fixes and this finalisation) |
-| Ruleset `master protection` (id 30298211) | **PASS** active, no bypass actors: pull request required, required check `verify / Lint, types, schema and tests` (branch must be up to date), deletion and force-push blocked, review threads must be resolved, required approving reviews **0** (single collaborator; see D9) |
-| Production environment | One required reviewer and a branch policy are configured (read from the API); the three Vercel secrets are not available to this assessment |
-| Reviews / comments | None from people; only the Vercel and Netlify bots |
-
-## 3. Security status and remaining risks
-
-Reassessed in this pass (each with the evidence that exists):
-
-| Area | Status | Evidence / note |
+## 3. Test and verification evidence (commit `ac465bc` plus the uncommitted files in section 4)
+| Check | Command | Result |
 |---|---|---|
-| Authentication and sessions | **PASS** | Opaque token in an `httpOnly`, `SameSite=lax`, `Secure` (production) `__Host-` cookie; server validates every request; tests in `tests/identity` and `tests/security`. Owner sessions last 30 days (R11, accepted by design pending D3) |
-| Owner PIN recovery | **PASS (as designed)** | Fresh-SMS-session reset window 10 minutes, otherwise current PIN required; lockout after 5 wrong tries; tested. **D2 APPROVED 2026-12-27:** a new installation cannot be created without the PIN (first-run setup requires and hashes it in the same transaction); existing installs unchanged and not locked out; tests in `tests/identity/owner-pin-activation.test.ts` |
-| Server-action authorisation | **PASS** | `tests/security/server-actions-runtime.test.ts` runs the real actions with no cookie, malformed tokens and a cashier; nothing succeeds or is written |
-| Demo-mode protection | **PASS (hardened)** | Six more configuration actions guarded; `tests/security/demo-policy.test.ts` fails when a new session-taking writer is neither guarded nor explicitly classified; demo never sends real SMS (provider is null in demo) |
-| Secrets and environment separation | **PASS** | Fail-closed startup (`APP_ENV`), client installs refuse demo variables, `.dockerignore` excludes secrets at any depth, preflight rejects placeholders and unsafe passwords; no secret found in the committed diff |
-| Database grants and shop isolation | **PASS** | `tests/db/app-privileges.test.ts`, `tests/identity/isolation.test.ts`; runtime role has no owner rights; every query filters by session shop |
-| CSP | **ACCEPTED temporarily (D1 approved 2026-12-27; not a production authorisation)** | Enforced origin allow-list that still permits inline scripts; strict nonce policy stays report-only; enforcing it is a tracked follow-up; independent security test (D5) is mandatory and OPEN |
-| Dependencies | **PASS** | 0 production vulnerabilities; development-tool advisories not shipped |
-| Runtime and migration images | **PASS (locally)** | Runtime: production dependencies only, non-root, no drizzle-kit or typescript. Migrate: separate one-shot image. Base image is a moving tag (D10 OPEN) |
-| Backup and restore security | **PASS (locally)**, real host **OPEN** | Streams straight into `gpg`; no plaintext file; checksum; restore refuses wrong passphrase, non-empty target, mismatching checksum; off-server copy verified |
-| Independent penetration test | **OPEN (D5)** | None performed |
+| CI (GitHub Actions, Ubuntu) | `gh run view 52257386945` | success on `ac465bc`; earlier: 52146928852 (`ed0526a`), 52112993763 (`e0e19b0`), 52108762176 (`227adcc`), 52098665147 (`5538150`) success; 52097136711 (`03e5bb0`) failure, fixed by `5538150` |
+| Full suite PostgreSQL 16 (local) | `npm test` | **150/150 files, 1,248/1,248 tests passed** (301 s; includes the two new test files) |
+| Full suite PostgreSQL 18 (local) | `PG_IMAGE=postgres:18-alpine npm test` | **150/150 files, 1,248/1,248 tests passed** (291 s) |
+| New tests, PG16 and PG18 | `npx vitest run tests/db/migration-0034-business-data.test.ts tests/db/backup-restore-business-data.test.ts` | pass on both |
+| Lint, typecheck, schema | `npx eslint .`, `npm run typecheck`, `npx drizzle-kit check` | clean |
+| Production build | the runtime image build ran `next build` and TypeScript at this commit | succeeded (Docker) |
+| Dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
+| Security groups | `npx vitest run tests/security tests/notifications tests/identity tests/settings` | 27 files, 218 tests pass |
+| Financial groups | `tests/sales tests/cashbook tests/accounts tests/accounting tests/acceptance` and two report tests | 24 files, 195 tests pass |
+| Script tests | `release-pipeline`, `host-preflight`, `backup-ops-scripts`, `deploy-config`; `bash -n` on `scripts/*.sh` | 42 tests pass, syntax clean |
+| Installation | `scripts/deploy.sh install --env <synthetic>` | exit 0, `SMOKE TEST PASSED (10 checks)` |
+| Failed upgrade, rollback | `deploy.sh upgrade` (wrong app database password), `deploy.sh rollback` | `DEPLOY FAILED` exit 1 after a verified backup; rollback exit 0, migrations current |
+| Restart and recovery | stop and start the database and app containers | recovered in about 3 s without restarting the app; graceful stop exit 0, pool closed |
+| Real-container restore | `restore.sh` into the stack's PostgreSQL, `db:grants`, `verify-restore.sql`, second app container | `RESTORE CHECK PASSED`, smoke test passed with setup closed |
+| systemd | `systemd-analyze verify` (systemd 257, Debian container) | no syntax error; timer `*-*-* 02:30:00` |
+| Alerts | `ops-check.sh` plus a local mock receiver | 8 scenarios as designed (`docs/monitoring-readiness.md` section 1) |
 
-No confirmed code defect remained open after this pass. Documented residual risks R1-R12 with owners are in `docs/founder-decision-register.md`.
+**CI distinction:** the green run 52257386945 verifies commit `ac465bc` only. It does **not** verify any of the uncommitted changes in section 4. A new GitHub CI run is required after they are committed and pushed, and no claim is made that the current working tree has passed CI.
 
-## 4. Migrations 0033 and 0034
+**Re-verification (2026-12-29), closes the gap noted on 2026-12-28:** after Docker was restarted, `tests/db/migration-0034-business-data.test.ts` and `tests/db/backup-restore-business-data.test.ts` passed on PostgreSQL 16 and 18 (2 files, 4 tests each). After the two later code changes (CSP and preflight, section 4) the full suites were rerun once on the working tree: **PostgreSQL 16 and PostgreSQL 18 each 151 files, 1,254 tests passed, 0 failed, 11 skipped** (the skips are POSIX-only file-mode tests that run only on Linux; they passed in a Linux Node 22 container, 31 tests in that file, and have **not** run in GitHub CI). ESLint, `tsc`, `drizzle-kit check`, `npm run build`, `npm audit --omit=dev` (0 vulnerabilities) and `bash -n` on all 11 scripts were clean. A local production-mode smoke test on a throwaway database with synthetic settings passed 10 checks only with the fresh-install setup expectation (`SETUP_EXPECT=open`); it skipped the HTTPS check. This is local evidence on Windows Docker Desktop and says nothing about a real host, a real SMS provider or a real client database. Details: `docs/PROJECT_CLOSURE_GUIDE.md` sections 7.2c to 7.2e.
 
-| Item | Status |
-|---|---|
-| 0033 file corrected (no manager `day.close` UPDATE); code default owner-only; tests forbid widening migrations | **PASS** |
-| 0033 verification in existing databases (Production, Staging, Preview/demo) | **BLOCKED — DATABASE OWNER VERIFICATION.** Procedures A and B, a result record and a per-shop correction procedure (no blanket migration, founder approval per shop, backup first, history untouched) are in `docs/migration-0033-day-close-verification.md`. No database was contacted. |
-| 0034 (20 additive indexes, forward-only) on a populated disposable database | **PASS** (`tests/db/migration-0034-upgrade.test.ts`, PG16 and PG18) |
-| 0034 on a copy of a real client database, and on the real host | **OPEN** (`docs/linux-host-rehearsal-plan.md` step 5) |
+All of this is **local verification** on Windows Docker Desktop; none is independent or external verification. Earlier local timeouts under full-suite load (`db-scripts`, `operations-migration`) passed when rerun and in CI; attributed to local load, not proven.
 
-## 5. Database-owner actions (all BLOCKED until performed by the authorised owner)
-1. Run Procedure A on Production and Procedure B on Staging (and Preview/demo if it is a separate database), read-only, and fill in the result record. Do not use historical credentials.
-2. Send the redacted result record to the founder and engineering.
-3. Only after founder approval per affected shop, apply the per-shop correction (backup first).
+## 4. Git state and files (nothing committed or pushed)
+- Branch `release/client-readiness-2026-12-25`; base `ac465bc` = origin. The files below are committed locally in one closure commit (2026-12-29); pushed: nothing; staged beyond that commit: none.
+- **Excluded user-owned modification:** `.claude/launch.json` (not opened, not staged, not changed).
+- Modified tracked files: `docs/FINAL_CLIENT_READINESS_REPORT.md`, `docs/client-deployment.md`, `docs/deployment.md`, `docs/founder-decision-register.md`, `docs/linux-host-rehearsal-plan.md`, `docs/migration-0033-day-close-verification.md`, `scripts/deploy.sh` (one message), `scripts/ops-check.sh` (one message and keeping a 503 body), `scripts/client-preflight.mjs`, `scripts/smoke-test.mjs`, `src/app/layout.tsx`, `src/server/csp.ts`, `tests/unit/client-preflight.test.ts`, `tests/unit/csp.test.ts`, `tests/unit/deploy-config.test.ts`.
+- New files: `docs/PROJECT_CLOSURE_GUIDE.md`, `docs/accountant-signoff.md`, `docs/csp-investigation.md`, `docs/first-client-installation-runbook.md`, `docs/founder-decision-briefs.md`, `docs/integration-readiness.md`, `docs/migration-0033-owner-request.md`, `docs/monitoring-readiness.md`, `docs/security-test-scope.md`, `scripts/csp-html-check.mjs`, `tests/db/backup-restore-business-data.test.ts`, `tests/db/migration-0034-business-data.test.ts`, `tests/unit/csp-html-check.test.ts` (28 files in the commit: 15 modified, 13 new).
+- Application source: only `src/app/layout.tsx` (plain `<script src="/theme-init.js" />`) and `src/server/csp.ts` (report-only policy: no `'strict-dynamic'`, one hashed inline script; `NEXT_TIMING_SCRIPT_HASH`) changed, both after the first draft of this report (RI-01, report-only under D1; nothing is enforced). Scripts: `scripts/client-preflight.mjs` (mode check of the env and passphrase files, L-4), `scripts/smoke-test.mjs` (strict-script check) and new `scripts/csp-html-check.mjs`. New or changed tests: `tests/unit/csp-html-check.test.ts`, `csp.test.ts`, `client-preflight.test.ts`, `deploy-config.test.ts`. No migration, schema or configuration file changed.
+- An update to `docs/backup-recovery.md` (drill evidence and a recommended off-server destination) was blocked by the session's safety check and was not applied by another route; that content is in the runbook (section 3) and in `docs/monitoring-readiness.md`.
+- Cleaned up after the rehearsal: the Docker project `nexora-reh` (containers and volumes), the mock alert receiver and the git-ignored `deploy/.deploy-state` were removed or stopped; only the two built images (`nexora`, `nexora-migrate` tagged `rehearsal-r1`, `rehearsal-r2-broken`) remain in the local Docker cache.
 
-## 6. Accountant review requirements
-`docs/accountant-review-package.md` (**OPEN**, no accountant has reviewed anything): customer and supplier refund caps; gross "Payments received" with refunds reported separately; owner-only day closing and review of any manager closings found by the database check; Business Accounts activation requirements (permanent once on, coverage start date, opening balances, input-GST policy, chart of accounts); other accounting points F1-F6, including whether the client needs GST filing exports, e-invoicing or e-way bills (the documents do not say). Business Accounts stays **off** until sign-off.
+## 5. Defect and limitation register
+| ID | Severity | Description | Evidence | Recommended fix | Blocks onboarding / production |
+|---|---|---|---|---|---|
+| F-1 (fixed) | Low | `deploy.sh` said each migration has its own transaction | drizzle source | message corrected | no |
+| F-2 (fixed) | Low | `deployment.md` and `client-deployment.md` repeated it / said the failure was not rehearsed | source and `tests/db/migration-recovery.test.ts` | corrected | no |
+| F-3 (fixed) | Low | `ops-check.sh` reported a 503 as "no answer" | live stack | message corrected | no |
+| F-4 (fixed) | Low | accountant sheet named a test folder that does not exist | filesystem | corrected | no |
+| L-1 | Medium | Enforced CSP allows inline scripts; the strict policy cannot be enforced as written (static shell carries no nonce) | `docs/csp-investigation.md` | reviewed implementation, enforce with approval | no / production unless D3 accepts |
+| L-2 | Medium | A failed `upgrade` leaves the new unhealthy container as the running app until `rollback`; no automatic rollback | rehearsal | upgrade outside trading hours; optional auto-rollback later | no / planning item |
+| L-3 | Low | Runtime `/app` is writable by the `node` user | `touch` test | read-only root filesystem hardening | no |
+| L-4 (fixed 2026-12-29) | Low | `client-preflight.mjs` did not check the mode of the env and passphrase files | source | Linux mode check added; verified in a Linux Node 22 container, not yet by CI | no |
+| L-5 | Medium | 0033 grant state on Production and Staging unknown | owner check not run | owner request is ready | production |
+| L-6 | Medium | No alerts for memory, restart loops, auth anomalies, error rates; a dead host is silent without an external checker | `docs/monitoring-readiness.md` | external checker now, further alerts later | production (checker) |
+| L-7 | Low | Disk alert not proven on Linux | rehearsal | run on the host | no |
+| L-8 | Medium | The shared 300-per-hour sign-in-code cap can lock out sign-in; no SMS delivery report; provider hosts fixed in code | `docs/integration-readiness.md` | accept under D3 or change later | no |
+| L-9 | Low | Plain `CREATE INDEX` briefly blocks writes on large tables | migration 0034 | fine for a small shop; schedule the upgrade | no |
+| L-10 | Info | Local `master` ref is stale | `git rev-list` | `git fetch` | no |
+| L-11 | Info | Local full-suite timeouts under load | two earlier runs | none | no |
 
-## 7. Founder decisions required
-`docs/founder-decision-register.md`: **D1 CSP: APPROVED (2026-12-27, temporary, first-client readiness phase only; strict CSP stays report-only; independent security test mandatory; no production authorisation). D2 owner PIN: APPROVED (2026-12-27), implemented at first-run setup; existing installs unchanged.** Still **OPEN:** D3 accept documented risks; D4 production authorisation; D5 independent security test (mandatory, scope and spend); D6 manager day-close exception (owner-only stands); D7 refund caps (after accountant); D8 0033 per-shop correction (blocked on data); D9 approving-review count; D10 base-image pinning; D11 hosting and spend. Approved rules stay fixed (D12).
-
-## 8. Linux and infrastructure rehearsal results
-`docs/linux-host-rehearsal-plan.md` is the executable plan with pass criteria; `scripts/host-preflight.sh` is the read-only host check. **No real Linux host has been used**: clean install, upgrade R1 to R2, rollback after a failed deploy, split images on the host, SSH off-server backup, systemd timer with `ExecStartPost`, monitoring and incident drill, and graceful shutdown on a host are all **OPEN**. Local Docker Desktop and Linux CI results are listed in section 1 and are **not** claimed as host rehearsals.
-
-## 9. First-client onboarding readiness
-`docs/client-provisioning.md` now separates **mandatory**, **mandatory only if chosen**, **optional integrations** and **deferred** items; covers a dedicated database and isolated installation, infrastructure and domain, owner account and initial security setup, business configuration, optional data migration, MSG91 and WhatsApp credentials, backup/restore/monitoring setup, smoke tests, acceptance, handover and support responsibilities. **Documentation: PASS. Readiness to onboard a real client: NOT READY** (section 8, 5, 6, 7).
-
-## 10. Exact remaining blockers before merge
-There is no code blocker. A human merge reviewer should decide:
-1. CI is green on the final commit (re-check once; this report's commit triggers a new run).
-2. They accept that merging also brings in PR #4's history and migration 0034, and that **a merge to `master` starts `release.yml`**, which migrates the production database and deploys behind one required reviewer. Do not approve the production job until the database-owner 0033 check (section 5) has been seen, and consider whether the first merge should wait for it.
-3. They accept that the external gates in section 11 are not merge conditions but production conditions.
-
-## 11. Exact remaining blockers before production deployment (per client)
-| # | Blocker | Class |
+## 6. External dependency register
+| Needs | Item | Status |
 |---|---|---|
-| 1 | Real Linux host rehearsal incl. HTTPS and certificate | OPEN |
-| 2 | Upgrade R1 to R2 and rollback rehearsal on the host | OPEN |
-| 3 | SSH off-server backup with independent verification | OPEN |
-| 4 | systemd timer and `ExecStartPost` run on the host | OPEN |
-| 5 | Migration 0034 on a copy of a real client database | OPEN |
-| 6 | Database-owner 0033 verification (Production, Staging) | BLOCKED |
-| 7 | Accountant sign-off (refund caps, day close, Business Accounts) | OPEN |
-| 8 | Founder decisions D3, D5, D7, D4 (D1 and D2 approved 2026-12-27) | OPEN |
-| 9 | Independent security test, or an explicit written acceptance | OPEN |
-| 10 | Real MSG91 delivery with the client's DLT template; WhatsApp only if chosen | BLOCKED (client account) |
-| 11 | Monitoring and alert receiver named and tested | OPEN |
-| 12 | Per-client release authorisation and client acceptance sign-off | OPEN |
+| Client infrastructure | Linux server, domain and DNS, off-server backup destination, passphrase holder, alert receiver and uptime checker | BLOCKED (D11) |
+| Database owner | Run the 0033 read-only queries on Production and Staging and return the record | BLOCKED |
+| Accountant | Review and sign `docs/accountant-signoff.md` | OPEN |
+| Independent security tester | Test per `docs/security-test-scope.md` and deliver the report | OPEN (D5) |
+| SMS/DLT | Client MSG91 account, entity, sender, approved template, one delivery check | BLOCKED |
+| WhatsApp | Meta Business account and template, only if chosen | optional |
+| Monitoring | Alert webhook and external uptime checker | BLOCKED |
+| Human reviewer | Review of PR 5 before any merge | OPEN |
+| Founder | The decisions in section 7 | OPEN |
 
-## 12. Practical execution order
-1. **Founder (now, no cost):** D1 and D2 are decided. Decide D3 and D5 (scope and whether to spend); name the database owner.
-2. **Database owner:** run the 0033 procedures (section 5); return the redacted record. Founder approves or declines per-shop corrections; apply only approved ones.
-3. **Accountant:** complete the sign-off table in `docs/accountant-review-package.md`; their answers feed D7 and the Business Accounts decision.
-4. **Engineering:** implement any further decision that needs code, with tests; re-run CI. (D2 is implemented; D1 follow-up: enforce the strict CSP before broad rollout.)
-5. **Client's staging server (first approved spend, if any):** run `scripts/host-preflight.sh`, then `docs/linux-host-rehearsal-plan.md` steps 0-10 with two tagged releases, recording each result.
-6. **Security:** commission or formally waive the independent test (D5); close findings.
-7. **Client prerequisites:** domain and DNS, MSG91 DLT template, off-server destination, passphrase custody, alert receiver.
-8. **Merge review of PR #5** by a human, with the production environment approval withheld until steps 2, 5 and the founder's D4 decision.
-9. **Client onboarding and go-live** per `docs/client-provisioning.md` and `docs/client-handover.md`; production authorisation (D4) recorded per client and release tag.
+## 7. Founder decisions
+Briefs with evidence, recommendation and consequences: `docs/founder-decision-briefs.md`. Recorded statuses (unchanged by this audit): **D1 APPROVED** (2026-12-27; temporary CSP acceptance, first-client readiness phase only); **D2 APPROVED** (2026-12-27; owner PIN mandatory for new installs, existing owners untouched); **D3 OPEN; D4 OPEN (production not authorised); D5 OPEN (no independent test done); D7 OPEN (needs accountant first); D8 BLOCKED (database-owner verification); D9 OPEN; D10 OPEN; D11 OPEN (no paid infrastructure approved)**; D6 and D12 are fixed rules.
 
-## Files added or changed by this closure pass
-New: `docs/FINAL_CLIENT_READINESS_REPORT.md`, `docs/accountant-review-package.md`, `docs/founder-decision-register.md`, `docs/linux-host-rehearsal-plan.md`, `scripts/host-preflight.sh`, `tests/db/migration-0034-upgrade.test.ts`, `tests/unit/host-preflight.test.ts`. Changed: `docs/migration-0033-day-close-verification.md`, `docs/client-provisioning.md`.
+## 8. Inputs required
+Founder decisions D3, D5 (and D9, D10, D11); name the database owner; arrange a disposable Linux server or the client's staging server; engage the accountant; decide on funding an independent tester; after a client is secured: MSG91/DLT, domain, off-server destination and passphrase custody, alert receiver, WhatsApp choice. Never send passwords or keys in chat: secrets go only into the client's `deploy/.env` on the server.
+
+## 9. Final deployment gate (all must be true before a first client's production environment is deployed)
+1. A human has reviewed PR 5 and decided the merge; the production job of `release.yml` is held until items 2 to 11 are true.
+2. The database owner's 0033 record is received and reviewed; any shop correction is separately approved (D8).
+3. Real Linux host rehearsal complete on the client's staging server: preflight, clean install, HTTPS with a public certificate, systemd timer and `ExecStartPost` run, reboot persistence, upgrade between two tagged releases, rollback.
+4. Backup: off-server destination verified, passphrase held offline by the client in two places, restore drill on a second machine in front of the client.
+5. Migration 0034 tried on a copy of the client's real database (if existing data is migrated) with the same snapshot comparison.
+6. Accountant sign-off signed; D7 decided; Business Accounts stays off unless the accountant approves.
+7. Independent security test delivered and findings closed or accepted in writing (D5, D3), or an explicit written waiver; CSP follow-up recorded.
+8. The client's MSG91/DLT account configured; one real sign-in delivery to the owner's own number.
+9. Monitoring: alert receiver and external uptime checker named and triggered once on purpose.
+10. Dedicated database and installation for this client; fresh secrets; first-run setup with the owner's PIN; `SETUP_TOKEN` removed.
+11. Client acceptance and handover signed (`docs/client-handover.md`); **D4 recorded in writing for the exact release tag**.
+
+**Unmet today:** items 1 to 11; none can be completed without the external inputs above. Nothing was deployed.

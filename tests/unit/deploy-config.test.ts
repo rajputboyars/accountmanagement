@@ -86,12 +86,12 @@ describe("smoke test script", () => {
   let server: Server | undefined;
   afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
 
-  const serve = async (health: Record<string, string>, opts: { setupOpen?: boolean; opsOpen?: boolean } = {}) => {
-    const secure = { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'self'", "cross-origin-opener-policy": "same-origin" };
+  const serve = async (health: Record<string, string>, opts: { setupOpen?: boolean; opsOpen?: boolean; loginHtml?: string } = {}) => {
+    const secure = { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'self'", "content-security-policy-report-only": "default-src 'self'; script-src 'self' 'nonce-abc123'", "cross-origin-opener-policy": "same-origin" };
     server = createServer((req, res) => {
       const url = req.url ?? "";
       if (url === "/api/health") { res.writeHead(health.status === "ok" ? 200 : 503, { "content-type": "application/json" }); return void res.end(JSON.stringify(health)); }
-      if (url === "/login") { res.writeHead(200, secure); return void res.end("login"); }
+      if (url === "/login") { res.writeHead(200, secure); return void res.end(opts.loginHtml ?? '<script src="/_next/static/a.js"></script><script nonce="abc123">ok()</script>'); }
       if (url === "/setup") { res.writeHead(200, secure); return void res.end(opts.setupOpen ? "<form>setup</form>" : "NEXT_REDIRECT;replace;/login;307;"); }
       if (url === "/api/ops/status") { res.writeHead(opts.opsOpen ? 200 : 403); return void res.end(opts.opsOpen ? "{}" : "Forbidden"); }
       if (url === "/api/jobs/whatsapp" || url === "/api/webhooks/whatsapp") { res.writeHead(403); return void res.end(); }
@@ -127,6 +127,16 @@ describe("smoke test script", () => {
     const open = await run(await serve(good, { setupOpen: true }));
     expect(open.code).toBe(1);
     expect(open.out).toMatch(/setup is still open/i);
+  });
+
+  it("fails when the sign-in page carries a script the strict policy would block", async () => {
+    const injected = await run(await serve(good, { loginHtml: '<script>alert(1)</script><script nonce="abc123">ok()</script>' }));
+    expect(injected.code).toBe(1);
+    expect(injected.out).toMatch(/strict script policy: inline script with neither the request's nonce nor an allowed hash/);
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    const foreign = await run(await serve(good, { loginHtml: '<script src="https://cdn.other.example/x.js"></script>' }));
+    expect(foreign.code).toBe(1);
+    expect(foreign.out).toMatch(/another origin: https:\/\/cdn\.other\.example/);
   });
 
   it("fails when the scheduler or monitor routes are open without the secret, and when nothing answers", async () => {

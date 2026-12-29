@@ -3,6 +3,7 @@
 // Optional environment (never printed): CRON_SECRET (also checks the detailed /api/ops/status), EXPECT_VERSION (the release
 // tag the install must report), SETUP_EXPECT=closed|open (default closed), SMOKE_INSECURE=1 (accept the local test certificate).
 // Exit 0 = every check passed; 1 = a check failed (each failure prints what to look at); 2 = bad usage.
+import { strictScriptProblems } from "./csp-html-check.mjs";
 const base = (process.argv[2] ?? "").replace(/\/+$/, "");
 if (!/^https?:\/\//.test(base)) { console.error("usage: node scripts/smoke-test.mjs <https://domain>"); process.exit(2); }
 if (process.env.SMOKE_INSECURE === "1") process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
@@ -29,11 +30,16 @@ await check("sign-in page loads", async () => {
   if (response.status !== 200) fail(`HTTP ${response.status}`);
 });
 
-await check("security headers present", async () => {
-  const headers = (await get("/login")).headers;
-  const missing = ["x-content-type-options", "x-frame-options", "referrer-policy", "content-security-policy", "cross-origin-opener-policy"].filter((name) => !headers.get(name));
+await check("security headers present, and the sign-in page's scripts fit the strict policy", async () => {
+  const response = await get("/login");
+  const headers = response.headers;
+  const missing = ["x-content-type-options", "x-frame-options", "referrer-policy", "content-security-policy", "content-security-policy-report-only", "cross-origin-opener-policy"].filter((name) => !headers.get(name));
   if (base.startsWith("https://") && !headers.get("strict-transport-security")) missing.push("strict-transport-security");
   if (missing.length) fail(`missing: ${missing.join(", ")}`);
+  // Every inline script must carry this request's nonce or an allowed hash, and no script may come from another origin. A Next.js
+  // upgrade that changes its inline timing script fails here (re-measure the hash: docs/csp-investigation.md section 7), not at a client.
+  const problems = strictScriptProblems(await response.text(), headers.get("content-security-policy-report-only"), base);
+  if (problems.length) fail(`strict script policy: ${problems.join(" | ")}`);
 });
 
 await check("HTTPS only: plain http is not served directly", async () => {

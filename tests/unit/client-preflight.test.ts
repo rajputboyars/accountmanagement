@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -18,11 +18,12 @@ const good: Record<string, string> = {
   NEXORA_DOMAIN: "shop.realclient.in",
   BACKUP_PASSPHRASE_HOST_FILE: "/root/.nexora-backup-pass",
 };
-function run(overrides: Record<string, string | null>) {
+function run(overrides: Record<string, string | null>, fileMode = 0o600) {
   const env = { ...good };
   for (const [key, value] of Object.entries(overrides)) { if (value === null) delete env[key]; else env[key] = value; }
   const file = join(dir, `${Math.random().toString(36).slice(2)}.env`);
   writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n"));
+  chmodSync(file, fileMode); // the preflight requires chmod 600 on Linux; chmod is a no-op for group/other bits on Windows
   const result = spawnSync(process.execPath, ["scripts/client-preflight.mjs", file], { encoding: "utf8" });
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 }
@@ -58,6 +59,31 @@ describe("client preflight", () => {
     const text = readFileSync("deploy/env.client.example", "utf8");
     expect(text).toMatch(/CHANGE_ME/);
     expect(text).not.toMatch(/postgres(ql)?:\/\/[^\s]+:[^\s@]{6,}@/);
+  });
+});
+
+// POSIX file modes only: Windows has none, where the preflight skips the check (so these run on Linux CI and Linux hosts).
+describe.skipIf(process.platform === "win32")("client preflight: secret file modes", () => {
+  const passphrase = (mode: number) => { const path = join(dir, `${Math.random().toString(36).slice(2)}.pass`); writeFileSync(path, "synthetic-passphrase-for-test"); chmodSync(path, mode); return path; };
+  it("accepts an env file and a passphrase file that only the owner can access", () => {
+    expect(run({ BACKUP_PASSPHRASE_HOST_FILE: passphrase(0o600) }).code).toBe(0);
+    expect(run({ BACKUP_PASSPHRASE_HOST_FILE: passphrase(0o400) }, 0o400).code).toBe(0);
+  });
+  it.each([0o644, 0o640, 0o604, 0o666, 0o755].map((mode) => [mode.toString(8), mode] as const))("refuses an env file with mode %s and says how to fix it, without printing a value", (_label, mode) => {
+    const result = run({}, mode);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(new RegExp(`has mode ${mode.toString(8)} .*chmod 600`));
+    for (const value of Object.values(good)) expect(result.out).not.toContain(value);
+  });
+  it.each([0o644, 0o640, 0o604, 0o666].map((mode) => [mode.toString(8), mode] as const))("refuses a backup passphrase file with mode %s", (_label, mode) => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: passphrase(mode) });
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(new RegExp(`BACKUP_PASSPHRASE_HOST_FILE has mode ${mode.toString(8)} .*chmod 600`));
+  });
+  it("does not fail when the passphrase file is not on this machine, and says so", () => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: join(dir, "absent-passphrase") });
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/passphrase file was not found on this machine/);
   });
 });
 

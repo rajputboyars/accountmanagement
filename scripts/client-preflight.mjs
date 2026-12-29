@@ -1,6 +1,6 @@
 // Checks a client's production env file BEFORE install. Prints variable NAMES and reasons only, never values.
 // Usage: node scripts/client-preflight.mjs deploy/.env
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 const file = process.argv[2];
 if (!file) { console.error("usage: node scripts/client-preflight.mjs <env file>"); process.exit(2); }
 const env = {};
@@ -24,6 +24,15 @@ for (const name of secrets) if (new Set(env[name]).size < 6) problems.push(name 
 // Production domain and backup passphrase file.
 if (!env.NEXORA_DOMAIN || /^localhost$|example|^127\.|^0\.0\.0\.0$/i.test(env.NEXORA_DOMAIN)) problems.push("NEXORA_DOMAIN must be the client's real domain (localhost and example names are for rehearsals only)");
 if (!env.BACKUP_PASSPHRASE_HOST_FILE) problems.push("BACKUP_PASSPHRASE_HOST_FILE must name the file holding the backup passphrase (chmod 600; keep an offline copy)");
+// The env file and the backup passphrase file hold secrets: no access for group or others (chmod 600). POSIX modes only; Windows
+// has none, so the check is skipped there. A passphrase file that is not on this machine is reported as a note, not a failure.
+const looseMode = (path) => { if (process.platform === "win32") return null; const mode = statSync(path).mode & 0o777; return mode & 0o077 ? mode.toString(8) : null; };
+const envMode = looseMode(file);
+if (envMode) problems.push(`${file} has mode ${envMode} but holds secrets: run chmod 600 on it (no access for group or others)`);
+if (env.BACKUP_PASSPHRASE_HOST_FILE) {
+  if (!existsSync(env.BACKUP_PASSPHRASE_HOST_FILE)) console.log("note: the backup passphrase file was not found on this machine, so its mode was not checked (run the preflight on the server)");
+  else { const passMode = looseMode(env.BACKUP_PASSPHRASE_HOST_FILE); if (passMode) problems.push(`BACKUP_PASSPHRASE_HOST_FILE has mode ${passMode} but holds the backup passphrase: run chmod 600 on it (no access for group or others)`); }
+}
 if (env.APP_ENV && env.APP_ENV !== "production") problems.push("APP_ENV must be production (or unset: the Compose file fixes it) on a client install");
 const wa = env.WHATSAPP_PROVIDER || "";
 if (wa && wa !== "none" && wa !== "meta") problems.push('WHATSAPP_PROVIDER must be empty, "none" or "meta"');

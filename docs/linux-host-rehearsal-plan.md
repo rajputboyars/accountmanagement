@@ -27,7 +27,7 @@ Simulate a bad release **safely**: set `NEXORA_VERSION=<R3-broken>` where `R3-br
 Pass when: `scripts/deploy.sh upgrade` stops with `DEPLOY FAILED` and a non-zero exit; the previous version is still serving or `scripts/deploy.sh rollback --env deploy/.env` returns it, exits 0, and the smoke test passes; the database was not changed by the rollback (it stays migrated: an application rollback is **not** a database rollback; see `docs/client-deployment.md` section 9).
 
 ## 5. Migration 0034 on an existing database
-Local evidence exists for a synthetic database (`tests/db/migration-0034-upgrade.test.ts`). On the host:
+Local evidence exists for a synthetic database: `tests/db/migration-0034-upgrade.test.ts` (shops, users, sessions) and `tests/db/migration-0034-business-data.test.ts` (a representative business scenario: every table's rows and content hashes, constraints, totals and journals identical before and after; an interrupted run and a failing statement leave the database as it was; the application and health route work afterwards; PostgreSQL 16 and 18). On the host:
 1. Before upgrading, check table sizes (read-only): `SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY pg_total_relation_size(oid) DESC LIMIT 20;`. Index creation takes a short write lock per table; for a single-shop database this is seconds, but note the largest table.
 2. Upgrade (step 3). Pass when all 20 indexes exist and are valid: `SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE '%\_idx' AND i.indisvalid AND c.relname IN (<the 20 names in db/migrations/0034_fk_lookup_indexes.sql>);` prints 20, and the row counts of `users`, `sessions`, `payments`, `journal_lines` are unchanged.
 3. This is **not** a substitute for trying 0034 on a copy of a real client database before that client's upgrade.
@@ -70,3 +70,6 @@ Pass when: `systemd-analyze verify` is clean; `sudo systemctl start nexora-backu
 | 10 graceful shutdown | | | OPEN | | |
 
 Disposable-environment evidence that exists already (not a substitute): Linux CI on every commit; Windows Docker Desktop rehearsal of install, 35 migrations, the 10-check smoke test and graceful stop with the split images (2026-12-27); `tests/db/migration-0034-upgrade.test.ts`; `tests/db/backup-restore.test.ts`; `tests/unit/backup-ops-scripts.test.ts`; `tests/db/graceful-shutdown-transactions.test.ts`.
+
+## Container evidence added on 2026-12-28 (still NOT a host rehearsal; every host row above stays OPEN)
+See `docs/first-client-installation-runbook.md` section 3: install, failed upgrade with `DEPLOY FAILED`, rollback, database and application restart recovery, non-root runtime, no secrets in logs, encrypted-backup restore into the stack's PostgreSQL with a second application container passing the 10-check smoke test, and `systemd-analyze verify` of the unit and timer. These ran in Docker Desktop on Windows with Linux containers; `host-preflight.sh` run in a Linux container correctly reports Docker, systemd and clock as failing or unknown there.

@@ -35,7 +35,7 @@ current_version() { dc ps --format '{{.Image}}' app 2>/dev/null | head -1 | sed 
 preflight() { node scripts/client-preflight.mjs "$envfile" || die "preflight refused this configuration (names and rules are listed above)"; }
 migrate() {
   dc up -d db; echo "waiting for the database..."; dc up -d --wait db >/dev/null || die "the database did not become healthy"
-  dc --profile ops run --rm migrate || die "migration failed. The application was NOT started or changed. Migrations run one at a time and each in its own transaction: read the error, fix the cause, run again (it is re-runnable). If a migration half-applied data you cannot fix, restore the pre-upgrade backup (docs/backup-recovery.md)."
+  dc --profile ops run --rm migrate || die "migration failed. The application was NOT started or changed. All pending migrations of one run share a single transaction, so a failure rolls the whole batch back and the database stays at the previous release's schema: read the error, fix the cause, run again (it is re-runnable). If you cannot fix it, restore the pre-upgrade backup (docs/backup-recovery.md)."
 }
 
 # One deployment at a time per installation: a second run (or a forgotten one) would race on containers, migrations and state files.

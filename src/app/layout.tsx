@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
 
 const inter = Inter({
@@ -27,8 +26,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
-        {/* Applies the saved theme before first paint (public/theme-init.js). A file, so no inline script is needed. */}
-        <Script src="/theme-init.js" strategy="beforeInteractive" />
+        {/* Applies the saved theme before first paint (public/theme-init.js). A plain blocking script that loads a file: no inline
+            script and no framework script loader, whose per-request nonce caused a dev-only hydration warning (docs/csp-investigation.md). */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- must block rendering so dark mode applies before first paint */}
+        <script src="/theme-init.js" />
       </head>
       <body className="min-h-full">{children}</body>
     </html>

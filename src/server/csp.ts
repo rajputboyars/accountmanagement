@@ -41,11 +41,23 @@ export function newNonce(): string {
   return btoa(crypto.randomUUID());
 }
 
-/** The full policy for one request. `style-src` keeps 'unsafe-inline' because React/Tailwind emit style attributes. */
+/**
+ * SHA-256 of the one inline script Next.js puts in the static shell (the `requestAnimationFrame(function(){$RT=performance.now()})`
+ * timing script). It exists before any request, so it cannot carry a nonce; its exact body is allowed by hash instead. A Next.js
+ * upgrade that changes the body changes the hash: `scripts/smoke-test.mjs` (security headers check) then fails and this must be
+ * re-measured from a production build (docs/csp-investigation.md section 7).
+ */
+export const NEXT_TIMING_SCRIPT_HASH = "sha256-7mu4H06fwDCjmnxxr/xNHyuQC6pLTHr4M2E4jXw5WZs=";
+
+/**
+ * The strict policy for one request, sent as `Content-Security-Policy-Report-Only`. No 'unsafe-inline', no 'strict-dynamic'
+ * (with it 'self' is ignored and the static shell's chunk scripts would be blocked): scripts may come from this origin, carry this
+ * request's nonce, or be the one hashed inline script above. `style-src` keeps 'unsafe-inline' because React/Tailwind emit style attributes.
+ */
 export function reportOnlyCsp(nonce: string, isDev: boolean): string {
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' '${NEXT_TIMING_SCRIPT_HASH}'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "font-src 'self'",
