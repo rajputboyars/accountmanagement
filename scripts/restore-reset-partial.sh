@@ -74,7 +74,7 @@ tx_sql() { cat <<'SQL'
 set lock_timeout = '10s';
 select set_config('nexora.expected_marker', :'m', true), set_config('nexora.confirm', :'confirm', true), set_config('nexora.toc', :'toc', true), set_config('nexora.dboid', :'dboid', true), set_config('nexora.lockpid', :'lockpid', true) \gset
 do $$
-declare others int; bad text;
+declare others int; bad text; t0 timestamptz := clock_timestamp();
 begin
   -- Everything the shell checked is checked again here, against this very connection and transaction.
   if current_database() <> current_setting('nexora.confirm') then raise exception 'the connected database is not the confirmed one'; end if;
@@ -85,7 +85,14 @@ begin
   if not exists (select 1 from pg_db_role_setting r, unnest(r.setconfig) c where r.setrole = 0 and r.setdatabase = (select oid from pg_database where datname = current_database()) and c = 'nexora.restore_marker=' || current_setting('nexora.expected_marker')) then
     raise exception 'the restore marker changed while resetting';
   end if;
-  select count(*) into others from pg_stat_activity where datname = current_database() and pid not in (pg_backend_pid(), current_setting('nexora.lockpid')::int);
+  -- A client that just disconnected (this script's own earlier psql calls) can still be shutting down on the server for a few milliseconds, so the
+  -- count is retried for up to 2 s with a fresh statistics snapshot (a snapshot is otherwise fixed for the whole transaction). No sleep function
+  -- is used: a real second connection is still there after 2 s and the reset refuses.
+  loop
+    perform pg_stat_clear_snapshot();
+    select count(*) into others from pg_stat_activity where datname = current_database() and pid not in (pg_backend_pid(), current_setting('nexora.lockpid')::int);
+    exit when others = 0 or clock_timestamp() - t0 > interval '2 seconds';
+  end loop;
   if others <> 0 then raise exception '% other connection(s) appeared', others; end if;
   select string_agg(item, ', ') into bad from (select item from pg_temp.restore_foreign(current_setting('nexora.toc')) item limit 10) f;
   if bad is not null then raise exception 'objects that are not part of this backup appeared: %', bad; end if;
