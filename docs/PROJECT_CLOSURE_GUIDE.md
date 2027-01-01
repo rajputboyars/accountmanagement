@@ -401,6 +401,7 @@ Alert receiver (local mock on 127.0.0.1:3099); MSG91 and WhatsApp (injected mock
 - **Verified:** ops-check behaviour (644 refused with exit 2, 600 accepted, secret received as a Bearer header, symlinked state untouched) in a Linux container (`node:22`); the 2 POSIX-only tests are skipped on Windows and first run on CI.
 - **Full local suite after the last code change (Windows, Docker Desktop, synthetic data):** PG16 clean run: 157 files, 1,428 passed, 91 skipped (POSIX-only tests), 0 failed. PG18 full run: 153 files passed, 4 files failed with 12 failures (8 x "timed out in 30000ms", 1 x 120000 ms, a host-preflight docker check and a DNS-message assertion) while Docker Desktop was slow; the same 5 files re-run alone on PG18 passed (35 tests), and the same files passed in the PG16 clean run. Two earlier full runs had the same timeouts in `deploy-rollback`, `db-scripts`, `host-preflight` and `concurrency-mix` when I ran two suites at once. I classify these as test-harness timing under load on Windows (fixed timeouts around spawned bash/node/docker); no timeout or assertion was changed. A PG18 full pass in a single run is therefore **NOT VERIFIED locally**; Linux CI is the authoritative full run.
 - **Limits:** no lock measurement on a real client database (EP-09); not a production approval.
+- **What GitHub CI found (2027-01-02, the value of a Linux run):** run 53200547410 (`006ca1b`) failed. (1) **Product defect, fixed:** `client-preflight.mjs` crashed with an `EACCES` stack trace when the passphrase path sat in a folder the user cannot enter (the CI runner is not root and the default path is under `/root`); Windows runs and root containers could not show it. It is now a finding (an error with `--require-local-files`, a note otherwise); regression test added (skipped for root and Windows); verified as uid 1000 on Linux. Fix commit `35dfdf1`. (2) **Test-harness defect, fixed:** the L-5 concurrency tests paused the reset with a `pg_sleep` whose text matched `graceful-shutdown-transactions.test.ts`, which terminates every backend on the shared server whose query contains `pg_sleep`; on CI's parallel schedule it killed the reset. The injected pause no longer contains that word in one piece (commit `2ca7973`); the wait for the pause point is 30 s instead of 15 s (polling wait; no assertion weakened). Run 53202870770 on `2ca7973`: **success**, 157 files, 1,519 passed, 1 skipped; the CSP smoke check "security headers present, and the sign-in page's scripts fit the strict policy" passed; production audit clean. The 91 local skips are POSIX-only tests that ran on Linux.
 
 ## 8. Exact next execution plan
 
@@ -422,11 +423,11 @@ Alert receiver (local mock on 127.0.0.1:3099); MSG91 and WhatsApp (injected mock
 
 | ID | Item | Class | Status | Evidence / blocker | Without founder? |
 |---|---|---|---|---|---|
-| R-01 | PR review M-1..M-3 (rollback image, restore test, CSP CI step) | Dev, CI | Committed `efaa50e`; CI result: see section 10 | 7.x earlier; CSP CI step first GitHub run is the check | Yes |
+| R-01 | PR review M-1..M-3 (rollback image, restore test, CSP CI step) | Dev, CI | Committed `efaa50e`; **CI verified** on `2ca7973` (run 53202870770), including the CSP smoke step | 7.x earlier; CSP CI step first GitHub run is the check | Yes |
 | R-02 | L-1 passphrase validation, L-2 env parser, L-3 permission tests, L-4 CSP checker | Dev, security | Locally verified | 7.6 to 7.9 | Yes |
 | R-03 | L-5 restore recovery and concurrency hardening | Dev, security | Locally verified (PG16 and 18) | 7.10 | Yes |
 | R-04 | L-6 and informational review items | Dev, security | Locally verified | 7.11 | Yes |
-| R-05 | GitHub CI on the pushed accumulated changes | CI | See section 10 | run id recorded there | Yes |
+| R-05 | GitHub CI on the pushed accumulated changes | CI | **Verified**: run 53202870770 success on `2ca7973` (1,519 passed, 1 skipped; lint, typecheck, db:check, CSP smoke, audit) | section 7.11 | Yes |
 | R-06 | RI-01 enforce strict CSP | Dev | Deferred under D1 | needs a dated founder decision, clean report-only data, UI flows run under the enforced header | No |
 | R-07 | Auto-rollback after failed upgrade (old L-2) | Dev | Recorded limitation | not approved as a task | No |
 | R-08 | Runtime `/app` writable (old L-3) | Dev | Recorded limitation | low; hardening option | No |
@@ -437,7 +438,7 @@ Alert receiver (local mock on 127.0.0.1:3099); MSG91 and WhatsApp (injected mock
 | EP-01 to EP-14 | External prerequisites | Section 5 | Unchanged: none closable from this machine | section 5.1 | No |
 | D3, D4, D5, D7, D8, D9, D10, D11 | Founder decisions | Section 6 | OPEN | register | No |
 
-Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): locally verified or committed 4 (R-01 to R-04); CI pending or recorded in section 10: 1 (R-05); deferred, recorded-limitation or unknown 6 (R-06 to R-11) plus R-12 recorded = 7; external and founder: 22 open. Nothing in this table is production approval, independent security certification or a real-host rehearsal.
+Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): verified (locally and by CI on `2ca7973`) 5 (R-01 to R-05); deferred, recorded-limitation or unknown 7 (R-06 to R-12); external and founder: 22 open. Nothing in this table is production approval, independent security certification or a real-host rehearsal.
 
 ---
 
@@ -472,6 +473,7 @@ Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): locally verified o
 - **Restrictions in force:** no staging, committing, pushing, merging, deploying or publishing without the user's explicit approval. No migrations run and no environment changed. `docs/backup-recovery.md` was not updated (a past attempt was blocked by the safety check); its drill evidence lives in the runbook section 3 and in `docs/monitoring-readiness.md`.
 
 ### Change log of this guide
+- 2027-01-02 (CI): commits `cc012e9`, `84df4ef`, `8921624`, `006ca1b`, `35dfdf1`, `2ca7973` pushed to the PR 5 branch (no force). The first CI run failed and found one product defect and one test-harness defect, both fixed (section 7.11); run 53202870770 on `2ca7973` succeeded. PR 5 is still a draft, unmerged and unreviewed; not production approval.
 - 2027-01-02 (completion batch): L-6 and the informational review items done (section 7.11), remaining-work register added (section 11), final local runs recorded (PG16 clean; PG18 full run had load timeouts, isolated reruns passed, single-run PG18 pass NOT VERIFIED locally). Not production approval.
 - 2026-12-30 (L-5 concurrency hardening): both open races reproduced against the unmodified scripts (two simultaneous restores both writing; objects created during the reset deleted by `DROP SCHEMA CASCADE`) and fixed (per-database advisory lock for the two scripts; reset drops only named objects without CASCADE, public schema untouched, final empty check inside the transaction); 8 new tests. Section 7.10 updated. Uncommitted; not production approval.
 - 2026-12-30 (L-5 adversarial review): the guarded reset could delete post-failure objects, finished restores with a stale marker, and public-schema settings; `restore.sh` accepted non-empty targets and a swapped backup. All reproduced, fixed (scope check against the backup's contents, in-transaction rechecks, database-bound marker, public schema replay, byte-identity checks) and regression-tested; rows added to restored tables remain undetectable. Section 7.10 updated. Uncommitted; not production approval.
