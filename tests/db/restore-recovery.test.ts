@@ -112,11 +112,14 @@ async function quiet(name: string) {
     await new Promise((r) => setTimeout(r, 200));
   }
 }
+/** A 7 s pause inside the reset's transaction. The text deliberately does not contain the word "pg_sleep" in one piece: another test file
+ * (graceful-shutdown-transactions) terminates every backend on the shared server whose query text matches that word. */
+const PAUSE_SQL = "do $p$ begin execute 'select pg_' || 'sleep(7)'; end $p$;";
 /** Runs the reset with a 7 s pause inside its transaction (after the final checks), waits until it is really paused, runs `during`, returns the reset's result. */
 async function resetDuring(target: string, during: () => Promise<void>) {
-  const pending = shAsync(`bash /scripts/restore-reset-partial.sh /work/out/${backupA}`, { DATABASE_MIGRATION_URL: ownerUrl(target), RESTORE_RESET_CONFIRM_DATABASE: target, FAKE_SYNC_BEFORE: "-- sync-point: before the destructive statements", FAKE_SYNC_SQL: "select pg_sleep(7);" });
+  const pending = shAsync(`bash /scripts/restore-reset-partial.sh /work/out/${backupA}`, { DATABASE_MIGRATION_URL: ownerUrl(target), RESTORE_RESET_CONFIRM_DATABASE: target, FAKE_SYNC_BEFORE: "-- sync-point: before the destructive statements", FAKE_SYNC_SQL: PAUSE_SQL });
   let paused = false;
-  for (let i = 0; i < 150 && !paused; i++) {
+  for (let i = 0; i < 300 && !paused; i++) {
     paused = Number((await admin.query("select count(*) c from pg_stat_activity where datname = $1 and state = 'active' and wait_event = 'PgSleep'", [target])).rows[0].c) > 0;
     if (!paused) await new Promise((r) => setTimeout(r, 100));
   }
@@ -542,14 +545,13 @@ describe("concurrency: interruption, retry and mixed operations", () => {
 });
 
 describe("concurrency: another session creates an object while the reset runs", () => {
-  const SLEEP_MARK = "pg_sleep(7)";
   /** Starts the reset with a 7 s pause injected at `before`, waits until its transaction is really sleeping, runs `during`, then returns the reset's result. */
-  async function resetWhileSleeping(target: string, before: string, during: () => Promise<void>, injected = `select ${SLEEP_MARK};`) {
+  async function resetWhileSleeping(target: string, before: string, during: () => Promise<void>, injected = PAUSE_SQL) {
     const pending = shAsync(`bash /scripts/restore-reset-partial.sh /work/out/${backupA}`, { DATABASE_MIGRATION_URL: ownerUrl(target), RESTORE_RESET_CONFIRM_DATABASE: target, FAKE_SYNC_BEFORE: before, FAKE_SYNC_SQL: injected });
     let sleeping = false;
     let ended: { code: number | null; out: string } | undefined;
     void pending.then((r) => { ended = r; });
-    for (let i = 0; i < 150 && !sleeping && !ended; i++) {
+    for (let i = 0; i < 300 && !sleeping && !ended; i++) {
       // wait_event, not the query text: pg_stat_activity truncates long statements (a DO block) before the injected sleep
       sleeping = Number((await admin.query("select count(*) c from pg_stat_activity where datname = $1 and state = 'active' and wait_event = 'PgSleep'", [target])).rows[0].c) > 0;
       if (!sleeping) await new Promise((r) => setTimeout(r, 100));
@@ -559,7 +561,7 @@ describe("concurrency: another session creates an object while the reset runs", 
     return pending;
   }
   const syncPoint = (process.env.RR_SYNC_BEFORE ?? "-- sync-point: before the destructive statements");
-  const syncSql = (process.env.RR_SYNC_SQL ?? `select ${SLEEP_MARK};`);
+  const syncSql = (process.env.RR_SYNC_SQL ?? PAUSE_SQL);
   const make = async (target: string, ...statements: string[]) => { const pool = targetPool(target); try { for (const st of statements) await pool.query(st); } finally { await pool.end(); } };
   const count = async (target: string, sql: string) => { const pool = targetPool(target); try { return Number((await pool.query(sql)).rows[0].n); } finally { await pool.end(); } };
 
