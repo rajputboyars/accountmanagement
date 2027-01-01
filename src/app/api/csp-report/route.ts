@@ -9,7 +9,7 @@ import { readBoundedText } from "@/server/bounded-body";
 const MAX_BYTES = 8 * 1024;
 
 /** One log line per distinct violation per process per 10 minutes: a page load reports every un-nonced script of the
- * static shell (about 15), and the same ones repeat on every visit, so unfiltered they would flood the logs. */
+ * static shell (one report per script the policy does not allow), and the same ones repeat on every visit, so unfiltered they would flood the logs. */
 const seen = new Map<string, number>();
 const DEDUPE_MS = 10 * 60 * 1000;
 const MAX_KEYS = 500;

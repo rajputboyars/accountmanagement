@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -101,5 +101,43 @@ describe("scripts/ops-check.sh and backups that exist only on the server", () =>
     expect(alert.out).toMatch(/only on this server/);
     const accepted = await check(url, local, { BACKUP_ALLOW_LOCAL_ONLY: "1" }); expect(accepted.code, accepted.out).toBe(0);
     expect((await check(url, backupFolder(`ok ${recent()} ${fileName}\n`))).code).toBe(0);
+  });
+
+  it("sends CRON_SECRET to curl on stdin, not on its command line", async () => {
+    const seen: string[] = [];
+    server = createServer((req, res) => { if (req.url === "/api/ops/status") { seen.push(String(req.headers.authorization)); res.end('{"status":"ok"}'); } else res.end('{"status":"ok","migrations":"current"}'); });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const done = await check(url, backupFolder(`ok ${recent()} ${fileName}\n`), { CRON_SECRET: "s3cret-value-for-test-only-0123456789" });
+    expect(done.code, done.out).toBe(0);
+    expect(seen).toEqual(["Bearer s3cret-value-for-test-only-0123456789"]);
+    expect(readFileSync("scripts/ops-check.sh", "utf8")).not.toMatch(/-H "Authorization: Bearer \$CRON_SECRET"/);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses an ops env file that other users can read, and reads a 600 one", async () => {
+    const url = await healthyApp();
+    const dir = backupFolder(`ok ${recent()} ${fileName}\n`);
+    const opsFile = join(dir, "env.ops");
+    writeFileSync(opsFile, "DISK_MIN_FREE_PERCENT=0\n");
+    chmodSync(opsFile, 0o644);
+    const open = await check(url, dir, { OPS_ENV_FILE: posix(opsFile) });
+    expect(open.code).toBe(2);
+    expect(open.out).toMatch(/readable by other users.*chmod 600/);
+    chmodSync(opsFile, 0o600);
+    expect((await check(url, dir, { OPS_ENV_FILE: posix(opsFile) })).code).toBe(0);
+  });
+
+  it.skipIf(process.platform === "win32")("never writes the alert-repeat state through a symlink", async () => {
+    const url = await healthyApp();
+    const dir = backupFolder(`failed 2026-12-26T02:31:00Z backup_step\n`);
+    const victim = join(dir, "victim");
+    writeFileSync(victim, "keep\n");
+    symlinkSync(victim, join(dir, "alert"));
+    const hook = createServer((_q, r) => r.end("ok"));
+    await new Promise<void>((resolve) => hook.listen(0, "127.0.0.1", resolve));
+    const res = await check(url, dir, { ALERT_WEBHOOK_URL: `http://127.0.0.1:${(hook.address() as AddressInfo).port}/`, ALERT_MIN_INTERVAL_MIN: "0" });
+    hook.close();
+    expect(res.code).toBe(1);
+    expect(readFileSync(victim, "utf8")).toBe("keep\n");
   });
 });

@@ -75,7 +75,9 @@ async function snapshot() {
 
 describe("migration 0034 over representative business data", () => {
   it("0034 contains only the twenty CREATE INDEX statements (no data or table change)", () => {
-    expect(last.tag.startsWith("0034_")).toBe(true);
+    // Written for 0034 as the newest migration. When a later one is added, re-scope this test (select 0034 by tag and build the
+    // previous-release database from the migrations before it); do not silently pass it.
+    expect(last.tag.startsWith("0034_"), `the newest migration is ${last.tag}: re-scope this 0034 test before adding a migration after it`).toBe(true);
     expect(indexNames).toHaveLength(20);
     const statements = lastSql.split("--> statement-breakpoint").map((s) => s.trim()).filter(Boolean);
     expect(statements).toHaveLength(20);
