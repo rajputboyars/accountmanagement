@@ -91,6 +91,38 @@ describe("scripts/csp-live-check.mjs", () => {
   });
 });
 
+// Review finding L-4: the live checker uses the accurate HTML reading, so the bypasses found in review fail the check end to end.
+describe("scripts/csp-live-check.mjs: markup the old regular expressions missed (L-4)", () => {
+  const cases: [string, string, RegExp][] = [
+    ["a data-nonce attribute posing as the nonce", `<script data-nonce="${nonce}">evil()</script>`, /inline script with neither/],
+    ["a data-src attribute hiding an inline script", '<script data-src="/a.js">evil()</script>', /inline script with neither/],
+    ["an unquoted foreign script", "<script src=https://cdn.evil.example/x.js></script>", /another origin: https:\/\/cdn\.evil\.example/],
+    ["an inline event handler", '<button onclick="evil()">x</button>', /inline event handler <button onclick/],
+    ["a javascript: URL", '<a href="javascript:evil()">x</a>', /javascript: URL in <a href/],
+  ];
+  it.each(cases)("FAILS on %s", async (_label, extra, message) => {
+    const base = await serve(() => ({ headers: { "content-security-policy-report-only": strict() }, body: page(extra) }));
+    const result = await live(base, "/login");
+    expect(result.code, result.out).toBe(1);
+    expect(result.out).toMatch(message);
+  });
+  it("still passes the legitimate shapes, and counts only executable scripts in its report", async () => {
+    const legit = page('<!-- <script>commented()</script> --><script type="application/json">{"a":1}</script><script src=/_next/static/a.js async></script><a href="/login" data-nonce="x">l</a>');
+    const base = await serve(() => ({ headers: { "content-security-policy-report-only": strict() }, body: legit }));
+    const result = await live(base, "/login");
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toMatch(/ok\s+\/login: 4 scripts/); // theme-init, nonced inline, hashed timing, unquoted chunk
+  });
+  it("checks every path it is given, not just the defaults", async () => {
+    const base = await serve((path) => ({ headers: { "content-security-policy-report-only": strict() }, body: path === "/bad" ? page('<img src=x onerror="evil()">') : page() }));
+    const result = await live(base, "/login,/setup,/bad");
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/ok\s+\/login/);
+    expect(result.out).toMatch(/ok\s+\/setup/);
+    expect(result.out).toMatch(/FAIL \/bad: inline event handler/);
+  });
+});
+
 describe("the CI gate is wired in and safe", () => {
   const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
   const script = readFileSync("scripts/ci-csp-smoke.sh", "utf8");

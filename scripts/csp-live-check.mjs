@@ -2,7 +2,7 @@
 // Used by scripts/ci-csp-smoke.sh (the CI gate) and by hand: node scripts/csp-live-check.mjs http://127.0.0.1:3000 [/login,/setup]
 // Exit 0 = every page fits its policy; 1 = a page would be blocked by the strict policy (or the check found nothing to check); 2 = bad usage.
 // It also proves the check can fail: the same page is re-checked against a policy with a wrong hash and a wrong nonce, and must be flagged.
-import { strictScriptProblems } from "./csp-html-check.mjs";
+import { scriptCount, strictScriptProblems } from "./csp-html-check.mjs";
 
 const base = (process.argv[2] ?? "").replace(/\/+$/, "");
 if (!/^https?:\/\//.test(base)) { console.error("usage: node scripts/csp-live-check.mjs <base url> [comma separated paths]"); process.exit(2); }
@@ -26,6 +26,6 @@ for (const path of paths) {
   if (wrongNonce.length === 0) fail(path, "self-test: a policy with the wrong nonce did not flag anything, so the page has no nonced scripts to check");
   const hashAllowed = /'sha256-[^']*'/.test(policy);
   const wrongHash = strictScriptProblems(html, policy.replace(/'sha256-[^']*'/g, "'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"), base);
-  console.log(`${problems.length ? "FAIL" : "ok  "} ${path}: ${html.match(/<script\b/gi)?.length ?? 0} scripts; hash allowance ${hashAllowed ? (wrongHash.length > 0 ? "in use" : "unused") : "absent"}`);
+  console.log(`${problems.length ? "FAIL" : "ok  "} ${path}: ${scriptCount(html)} scripts; hash allowance ${hashAllowed ? (wrongHash.length > 0 ? "in use" : "unused") : "absent"}`);
 }
 process.exitCode = failed ? 1 : 0; // not process.exit(): it can crash Node on Windows while fetch sockets are still closing
