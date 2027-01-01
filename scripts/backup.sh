@@ -7,9 +7,12 @@ set -euo pipefail
 : "${DATABASE_MIGRATION_URL:?set DATABASE_MIGRATION_URL (schema owner)}"
 : "${BACKUP_PASSPHRASE_FILE:?set BACKUP_PASSPHRASE_FILE (a file readable only by you)}"
 dir="${1:?usage: backup.sh <directory>}"
-[ -s "$BACKUP_PASSPHRASE_FILE" ] || { echo "backup refused: passphrase file is missing or empty" >&2; exit 1; }
-perm=$(stat -c '%a' "$BACKUP_PASSPHRASE_FILE" 2>/dev/null || echo 600)
-case "$perm" in *00) ;; *) echo "backup refused: passphrase file must not be readable by group or others (chmod 600)" >&2; exit 1;; esac
+[ -f "$BACKUP_PASSPHRASE_FILE" ] && [ -s "$BACKUP_PASSPHRASE_FILE" ] || { echo "backup refused: passphrase file is missing or empty (it must be a non-empty regular file, not a folder)" >&2; exit 1; }
+# -L: the mode of the file a link points to (the same view as the preflight). If the mode cannot be read, refuse: never assume it is safe.
+perm=$(stat -L -c '%a' "$BACKUP_PASSPHRASE_FILE" 2>/dev/null || stat -L -f '%Lp' "$BACKUP_PASSPHRASE_FILE" 2>/dev/null || true)
+case "$perm" in ''|*[!0-7]*) echo "backup refused: the mode of the passphrase file cannot be read (stat failed)" >&2; exit 1;; esac
+[ $((8#$perm & 8#077)) -eq 0 ] || { echo "backup refused: passphrase file must not be readable by group or others (chmod 600)" >&2; exit 1; }
+[ $((8#$perm & 8#400)) -ne 0 ] || { echo "backup refused: passphrase file cannot be read by its owner (chmod 600)" >&2; exit 1; }
 mkdir -p "$dir"; umask 077
 out="$dir/nexora-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
 tmp="$out.partial"

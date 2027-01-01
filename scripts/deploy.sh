@@ -14,7 +14,9 @@ while [ $# -gt 0 ]; do case "$1" in --env) envfile="$2"; shift 2;; --force) forc
 [ -f "$envfile" ] || { echo "No env file at $envfile. Copy deploy/env.client.example, fill it in, keep it out of Git." >&2; exit 2; }
 state="deploy/.deploy-state"
 dc() { docker compose -p "${COMPOSE_PROJECT_NAME:-nexora}" -f deploy/docker-compose.client.yml --env-file "$envfile" "$@"; }
-getvar() { sed -n "s/^$1=//p" "$envfile" | tail -1 | tr -d '\r"'"'"; }
+# Read with the same parser as the preflight (scripts/lib/env-file.mjs), so this script, the preflight and Docker Compose see the same values.
+getvar() { node scripts/lib/env-get.mjs "$envfile" "$1" 2>/dev/null || true; }
+node scripts/lib/env-get.mjs "$envfile" --check || { echo "Fix $envfile (the lines above), then run again. Nothing was changed." >&2; exit 2; }
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(getvar COMPOSE_PROJECT_NAME)}"; COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-nexora}"
 port="$(getvar NEXORA_APP_PORT)"; port="${port:-3000}"
 version="${NEXORA_VERSION:-$(getvar NEXORA_VERSION)}"; export NEXORA_VERSION="${version:-local}"
@@ -44,7 +46,7 @@ retain_image() {
   docker tag "$id" "nexora:$name" >/dev/null 2>&1 || return 1
   printf '%s' "$name"
 }
-preflight() { node scripts/client-preflight.mjs "$envfile" || die "preflight refused this configuration (names and rules are listed above)"; }
+preflight() { node scripts/client-preflight.mjs "$envfile" --require-local-files || die "preflight refused this configuration (names and rules are listed above)"; }
 migrate() {
   dc up -d db; echo "waiting for the database..."; dc up -d --wait db >/dev/null || die "the database did not become healthy"
   dc --profile ops run --rm migrate || die "migration failed. The application was NOT started or changed. All pending migrations of one run share a single transaction, so a failure rolls the whole batch back and the database stays at the previous release's schema: read the error, fix the cause, run again (it is re-runnable). If you cannot fix it, restore the pre-upgrade backup (docs/backup-recovery.md)."

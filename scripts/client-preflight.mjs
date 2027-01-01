@@ -1,14 +1,24 @@
 // Checks a client's production env file BEFORE install. Prints variable NAMES and reasons only, never values.
-// Usage: node scripts/client-preflight.mjs deploy/.env
-import { existsSync, readFileSync, statSync } from "node:fs";
-const file = process.argv[2];
-if (!file) { console.error("usage: node scripts/client-preflight.mjs <env file>"); process.exit(2); }
-const env = {};
-for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-  const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
-  if (m && !line.trim().startsWith("#")) env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+// Usage: node scripts/client-preflight.mjs deploy/.env [--require-local-files]
+//   --require-local-files: the check runs ON THE SERVER (scripts/deploy.sh passes it), so files the configuration points to must exist here.
+import { lstatSync, readFileSync, statSync } from "node:fs";
+import { parseEnvText } from "./lib/env-file.mjs"; // the same reader deploy.sh uses; its contract is documented there
+const args = process.argv.slice(2);
+const requireLocal = args.includes("--require-local-files");
+const file = args.find((arg) => !arg.startsWith("--"));
+if (!file) { console.error("usage: node scripts/client-preflight.mjs <env file> [--require-local-files]"); process.exit(2); }
+// The env file must be a readable REGULAR file: a folder, a named pipe (reading it would block forever), a device or a dangling link is refused with a message, not a stack trace.
+const unusable = (message) => { console.error("PREFLIGHT FAILED:\n - " + message); process.exit(1); };
+let envText = "";
+try {
+  if (!statSync(file).isFile()) unusable("the env file is not a regular file (a folder, pipe or device cannot be an env file)");
+  envText = readFileSync(file, "utf8");
+} catch (error) {
+  unusable(`the env file cannot be read (${error?.code ?? "error"})${error?.code === "EACCES" ? ": the user running this needs read access to it (chmod 600, owned by that user)" : ""}`);
 }
-const problems = [];
+const parsed = parseEnvText(envText);
+const env = parsed.values;
+const problems = parsed.problems.map((problem) => `${file}: ${problem}`); // line numbers and rules only, never the line
 const need = (name, min = 1) => { if (!env[name] || env[name].length < min) problems.push(`${name} is missing or too short (min ${min})`); else if (/CHANGE_ME|changeme|example|placeholder/i.test(env[name])) problems.push(`${name} still holds a placeholder`); };
 need("POSTGRES_PASSWORD", 16); need("NEXORA_APP_PASSWORD", 16); need("OTP_PEPPER", 32); need("CRON_SECRET", 32);
 // Both passwords are placed unencoded inside database URLs by the Compose file, so a character such as / @ : ? # % would break them
@@ -26,12 +36,29 @@ if (!env.NEXORA_DOMAIN || /^localhost$|example|^127\.|^0\.0\.0\.0$/i.test(env.NE
 if (!env.BACKUP_PASSPHRASE_HOST_FILE) problems.push("BACKUP_PASSPHRASE_HOST_FILE must name the file holding the backup passphrase (chmod 600; keep an offline copy)");
 // The env file and the backup passphrase file hold secrets: no access for group or others (chmod 600). POSIX modes only; Windows
 // has none, so the check is skipped there. A passphrase file that is not on this machine is reported as a note, not a failure.
-const looseMode = (path) => { if (process.platform === "win32") return null; const mode = statSync(path).mode & 0o777; return mode & 0o077 ? mode.toString(8) : null; };
-const envMode = looseMode(file);
-if (envMode) problems.push(`${file} has mode ${envMode} but holds secrets: run chmod 600 on it (no access for group or others)`);
+// Group or others with ANY access (read, write or execute) is refused; a file its own owner cannot read is refused too. Ownership is not checked.
+const modeProblem = (path, holds) => {
+  if (process.platform === "win32") return null;
+  const mode = statSync(path).mode & 0o777;
+  if (mode & 0o077) return `has mode ${mode.toString(8)} but holds ${holds}: run chmod 600 on it (no access for group or others)`;
+  if (!(mode & 0o400)) return `has mode ${mode.toString(8)}, so its owner cannot read it: run chmod 600 on it`;
+  return null;
+};
+const envProblem = modeProblem(file, "secrets");
+if (envProblem) problems.push(`${file} ${envProblem}`);
+// The passphrase file is only ever inspected (type, size, mode): its contents are never read, so they cannot appear in any message.
 if (env.BACKUP_PASSPHRASE_HOST_FILE) {
-  if (!existsSync(env.BACKUP_PASSPHRASE_HOST_FILE)) console.log("note: the backup passphrase file was not found on this machine, so its mode was not checked (run the preflight on the server)");
-  else { const passMode = looseMode(env.BACKUP_PASSPHRASE_HOST_FILE); if (passMode) problems.push(`BACKUP_PASSPHRASE_HOST_FILE has mode ${passMode} but holds the backup passphrase: run chmod 600 on it (no access for group or others)`); }
+  const path = env.BACKUP_PASSPHRASE_HOST_FILE;
+  const link = lstatSync(path, { throwIfNoEntry: false });
+  let target = null;
+  if (link) { try { target = statSync(path); } catch { /* a symbolic link whose target is gone */ } }
+  if (!link) {
+    if (requireLocal) problems.push("BACKUP_PASSPHRASE_HOST_FILE names a file that does not exist on this server: create it (chmod 600) and keep an offline copy of the passphrase. Without it no backup can be taken and an upgrade cannot start");
+    else console.log("note: the backup passphrase file was not found on this machine, so it was not checked (run the preflight on the server)");
+  } else if (!target) problems.push("BACKUP_PASSPHRASE_HOST_FILE is a symbolic link whose target does not exist");
+  else if (!target.isFile()) problems.push("BACKUP_PASSPHRASE_HOST_FILE is not a regular file (a folder, device or socket cannot hold the passphrase; a missing file mounted by Docker becomes an empty folder)");
+  else if (target.size === 0) problems.push("BACKUP_PASSPHRASE_HOST_FILE is empty: it must hold the backup passphrase");
+  else { const passProblem = modeProblem(path, "the backup passphrase"); if (passProblem) problems.push(`BACKUP_PASSPHRASE_HOST_FILE ${passProblem}`); }
 }
 if (env.APP_ENV && env.APP_ENV !== "production") problems.push("APP_ENV must be production (or unset: the Compose file fixes it) on a client install");
 const wa = env.WHATSAPP_PROVIDER || "";

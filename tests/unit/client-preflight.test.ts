@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -18,13 +18,13 @@ const good: Record<string, string> = {
   NEXORA_DOMAIN: "shop.realclient.in",
   BACKUP_PASSPHRASE_HOST_FILE: "/root/.nexora-backup-pass",
 };
-function run(overrides: Record<string, string | null>, fileMode = 0o600) {
+function run(overrides: Record<string, string | null>, fileMode = 0o600, extraArgs: string[] = []) {
   const env = { ...good };
   for (const [key, value] of Object.entries(overrides)) { if (value === null) delete env[key]; else env[key] = value; }
   const file = join(dir, `${Math.random().toString(36).slice(2)}.env`);
   writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n"));
   chmodSync(file, fileMode); // the preflight requires chmod 600 on Linux; chmod is a no-op for group/other bits on Windows
-  const result = spawnSync(process.execPath, ["scripts/client-preflight.mjs", file], { encoding: "utf8" });
+  const result = spawnSync(process.execPath, ["scripts/client-preflight.mjs", file, ...extraArgs], { encoding: "utf8" });
   return { code: result.status, out: `${result.stdout}${result.stderr}` };
 }
 
@@ -93,5 +93,120 @@ describe("client preflight: environment class", () => {
     expect(run({ APP_ENV: "staging" }).code).toBe(1);
     expect(run({ CRON_SECRET: "short" }).out).toMatch(/CRON_SECRET/);
     expect(run({ APP_ENV: "production" }).code).toBe(0);
+  });
+});
+
+// Review finding L-1: the backup passphrase file must be a real, non-empty file BEFORE an install or upgrade starts. Only type, size and
+// mode are inspected; the contents are never read, so they cannot be printed.
+describe("client preflight: backup passphrase file (L-1)", () => {
+  const SECRET = "synthetic-passphrase-for-test";
+  const required = ["--require-local-files"];
+  const file = (name: string, mode = 0o600, content = SECRET) => { const path = join(dir, name); writeFileSync(path, content); chmodSync(path, mode); return path; };
+  const noLeak = (out: string) => { expect(out).not.toContain(SECRET); };
+
+  it("on the server (--require-local-files) a missing file is refused, and nothing in the message is a secret", () => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: join(dir, "typo-passphrase") }, 0o600, required);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/BACKUP_PASSPHRASE_HOST_FILE names a file that does not exist on this server/);
+    for (const value of Object.values(good)) expect(result.out).not.toContain(value);
+  });
+  it("off the server (no flag) a missing file is still only a note, as before", () => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: join(dir, "typo-passphrase") });
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/not found on this machine/);
+  });
+  it.each([["with the flag", required], ["without the flag", []]])("a folder is refused %s", (_label, args) => {
+    const folder = join(dir, `folder-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(folder);
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: folder }, 0o600, args);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/not a regular file/);
+  });
+  it.each([["with the flag", required], ["without the flag", []]])("an empty file is refused %s", (_label, args) => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: file(`empty-${Math.random().toString(36).slice(2)}`, 0o600, "") }, 0o600, args);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/is empty/);
+  });
+  it("a valid, non-empty, owner-only file is accepted with the flag, and its contents are never printed", () => {
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: file("ok.pass") }, 0o600, required);
+    expect(result.code, result.out).toBe(0);
+    noLeak(result.out);
+  });
+  it("the permission check is unchanged: a group-readable file is still refused with the flag", () => {
+    if (process.platform === "win32") return; // no POSIX modes on Windows
+    const result = run({ BACKUP_PASSPHRASE_HOST_FILE: file("loose.pass", 0o644) }, 0o600, required);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/BACKUP_PASSPHRASE_HOST_FILE has mode 644/);
+    noLeak(result.out);
+  });
+  describe.skipIf(process.platform === "win32")("symbolic links", () => {
+    it.each([["with the flag", required], ["without the flag", []]])("a dangling link is refused %s", (_label, args) => {
+      const link = join(dir, `dangling-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(join(dir, "no-such-target"), link);
+      const result = run({ BACKUP_PASSPHRASE_HOST_FILE: link }, 0o600, args);
+      expect(result.code).toBe(1);
+      expect(result.out).toMatch(/symbolic link whose target does not exist/);
+    });
+    it("a link to a valid owner-only file is accepted; a link to a group-readable file is refused", () => {
+      const link = join(dir, `link-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(file("target-ok.pass"), link);
+      expect(run({ BACKUP_PASSPHRASE_HOST_FILE: link }, 0o600, required).code).toBe(0);
+      const loose = join(dir, `link-loose-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(file("target-loose.pass", 0o644), loose);
+      const result = run({ BACKUP_PASSPHRASE_HOST_FILE: loose }, 0o600, required);
+      expect(result.code).toBe(1);
+      expect(result.out).toMatch(/has mode 644/);
+    });
+    it("a link to a folder is refused", () => {
+      const folder = join(dir, `target-folder-${Math.random().toString(36).slice(2)}`);
+      mkdirSync(folder);
+      const link = join(dir, `link-folder-${Math.random().toString(36).slice(2)}`);
+      symlinkSync(folder, link);
+      expect(run({ BACKUP_PASSPHRASE_HOST_FILE: link }, 0o600, required).out).toMatch(/not a regular file/);
+    });
+  });
+  it("deploy.sh runs the preflight with --require-local-files", () => {
+    expect(readFileSync("scripts/deploy.sh", "utf8")).toMatch(/preflight\(\) \{ node scripts\/client-preflight\.mjs "\$envfile" --require-local-files/);
+  });
+});
+
+// Review finding L-2: the preflight reads the env file with the same parser as deploy.sh (scripts/lib/env-file.mjs), so a line that
+// Docker Compose would read differently is refused here, by line number and rule, never by content.
+describe("client preflight: env file contract (L-2)", () => {
+  const SECRET = "Sup3r-Secret-Value-DoNotPrint-123";
+  const withLine = (line: string) => {
+    const file = join(dir, `${Math.random().toString(36).slice(2)}.env`);
+    writeFileSync(file, `${Object.entries(good).map(([k, v]) => `${k}=${v}`).join("\n")}\n${line}\n`);
+    chmodSync(file, 0o600);
+    const result = spawnSync(process.execPath, ["scripts/client-preflight.mjs", file], { encoding: "utf8" });
+    return { code: result.status, out: `${result.stdout}${result.stderr}` };
+  };
+  it.each([
+    ["spaces around =", `CRON_SECRET2 = ${SECRET}`, /has a space before the =/],
+    ["an indented line", `  EXTRA=${SECRET}`, /starts with a space/],
+    ["export", `export EXTRA=${SECRET}`, /starts with `export`/],
+    ["an inline comment", `EXTRA=${SECRET} # note`, /contains " #"/],
+    ["an unterminated quote", `EXTRA="${SECRET}`, /quote is not closed/],
+    ["$ in an unquoted value", `EXTRA=${SECRET}$X`, /contains \$/],
+    ["a line that is not an assignment", SECRET, /is not a comment, a blank line or NAME=value/],
+  ])("refuses %s, names the line and the rule, and prints no value", (_label, line, rule) => {
+    const result = withLine(line);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/PREFLIGHT FAILED/);
+    expect(result.out).toMatch(/line 10/); // the bad line follows the nine good ones
+    expect(result.out).toMatch(rule);
+    expect(result.out).not.toContain(SECRET);
+    for (const value of Object.values(good)) expect(result.out).not.toContain(value);
+  });
+  it("accepts quoted values, empty values, comments and an = inside a value, with the same meaning deploy.sh gives them", () => {
+    const file = join(dir, "ok-forms.env");
+    const quoted = { ...good, MSG91_TEMPLATE_ID: '"tplsynthetic"', CRON_SECRET: `'${good.CRON_SECRET}'` };
+    writeFileSync(file, `# a comment\n${Object.entries(quoted).map(([k, v]) => `${k}=${v}`).join("\n")}\nWHATSAPP_PROVIDER=\nEXTRA=a=b==\n`);
+    chmodSync(file, 0o600);
+    expect(spawnSync(process.execPath, ["scripts/client-preflight.mjs", file], { encoding: "utf8" }).status).toBe(0);
+  });
+  it("a quoted value is validated unquoted (a quoted placeholder is still a placeholder; a quoted short secret is still short)", () => {
+    expect(run({ CRON_SECRET: '"short"' }).out).toMatch(/CRON_SECRET is missing or too short/);
+    expect(run({ OTP_PEPPER: '"CHANGE_ME_at_least_32_characters_random_xx"' }).out).toMatch(/OTP_PEPPER still holds a placeholder/);
   });
 });
