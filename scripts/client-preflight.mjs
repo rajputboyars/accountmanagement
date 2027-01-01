@@ -49,10 +49,16 @@ if (envProblem) problems.push(`${file} ${envProblem}`);
 // The passphrase file is only ever inspected (type, size, mode): its contents are never read, so they cannot appear in any message.
 if (env.BACKUP_PASSPHRASE_HOST_FILE) {
   const path = env.BACKUP_PASSPHRASE_HOST_FILE;
-  const link = lstatSync(path, { throwIfNoEntry: false });
+  let link;
+  let unreadable = null;
+  // A folder this user may not enter (for example /root when the preflight is run by another user) makes lstat throw: that is a finding, not a crash.
+  try { link = lstatSync(path, { throwIfNoEntry: false }); } catch (e) { link = null; unreadable = e && e.code ? String(e.code) : "unknown"; }
   let target = null;
   if (link) { try { target = statSync(path); } catch { /* a symbolic link whose target is gone */ } }
-  if (!link) {
+  if (unreadable) {
+    if (requireLocal) problems.push(`BACKUP_PASSPHRASE_HOST_FILE cannot be inspected by this user (${unreadable}): run the preflight as the user that owns the file and its folder`);
+    else console.log(`note: the backup passphrase file could not be inspected on this machine (${unreadable}), so it was not checked (run the preflight on the server as the operating user)`);
+  } else if (!link) {
     if (requireLocal) problems.push("BACKUP_PASSPHRASE_HOST_FILE names a file that does not exist on this server: create it (chmod 600) and keep an offline copy of the passphrase. Without it no backup can be taken and an upgrade cannot start");
     else console.log("note: the backup passphrase file was not found on this machine, so it was not checked (run the preflight on the server)");
   } else if (!target) problems.push("BACKUP_PASSPHRASE_HOST_FILE is a symbolic link whose target does not exist");

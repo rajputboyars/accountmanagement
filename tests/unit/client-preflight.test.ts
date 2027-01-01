@@ -139,6 +139,24 @@ describe("client preflight: backup passphrase file (L-1)", () => {
     expect(result.out).toMatch(/BACKUP_PASSPHRASE_HOST_FILE has mode 644/);
     noLeak(result.out);
   });
+  it("a passphrase path inside a folder this user cannot enter is a finding, not a crash (CI runner regression)", () => {
+    if (process.platform === "win32" || (process.getuid && process.getuid() === 0)) return; // root can enter any folder; no modes on Windows
+    const closed = join(dir, `closed-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(closed);
+    writeFileSync(join(closed, "pass"), "x");
+    chmodSync(closed, 0o000);
+    try {
+      const without = run({ BACKUP_PASSPHRASE_HOST_FILE: join(closed, "pass") });
+      expect(without.code, without.out).toBe(0);
+      expect(without.out).toMatch(/could not be inspected/);
+      const withFlag = run({ BACKUP_PASSPHRASE_HOST_FILE: join(closed, "pass") }, 0o600, required);
+      expect(withFlag.code).toBe(1);
+      expect(withFlag.out).toMatch(/cannot be inspected by this user \(EACCES\)/);
+      expect(withFlag.out).not.toMatch(/node:fs|at lstatSync/);
+    } finally {
+      chmodSync(closed, 0o700);
+    }
+  });
   describe.skipIf(process.platform === "win32")("symbolic links", () => {
     it.each([["with the flag", required], ["without the flag", []]])("a dangling link is refused %s", (_label, args) => {
       const link = join(dir, `dangling-${Math.random().toString(36).slice(2)}`);
