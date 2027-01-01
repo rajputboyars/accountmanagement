@@ -36,7 +36,7 @@ Defaults: keep every backup from the last **30 days** (`BACKUP_RETENTION_DAYS`) 
 1. Stop the application (`docker compose stop app proxy`). Do not delete the damaged database; keep it for inspection.
 2. Get the newest verified backup pair and the passphrase (offsite copy and the offline passphrase if the server is gone). Verify: `BACKUP_PASSPHRASE_FILE=... scripts/verify-backup.sh <file>`.
 3. Build a clean database from the install (new server: `docker compose up -d db` creates `nexora_owner` and `nexora_app`). Create an **empty** database for the restore.
-4. `scripts/restore.sh <file>` into it (refuses a non-empty target, a missing or mismatching checksum, a wrong passphrase).
+4. `scripts/restore.sh <file>` into it (refuses a non-empty target, a missing or mismatching checksum, a wrong passphrase). If it stops partway the target is marked and unusable: restore into a new empty database, or empty that one with `scripts/restore-reset-partial.sh` (docs/client-deployment.md section 7, "A restore that stopped partway").
 5. `npm run db:grants`, then run `npm run db:migrate` if the restored data is older than the running release (migrations are forward-only and safe to repeat).
 6. `psql ... -f scripts/verify-restore.sql`: must print `RESTORE CHECK PASSED`.
 7. Point `APP_DATABASE_URL` at the restored database, start the app, check `/api/health` (`ok`), sign in, open the dashboard, cashbook and one customer account.
