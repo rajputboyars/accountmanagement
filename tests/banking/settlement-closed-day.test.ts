@@ -30,7 +30,6 @@ const START = addDays(today, -10);
 const dmy = (iso: string) => iso.split("-").reverse().join("/");
 const MAPPING = { hasHeader: true, dateFormat: "dmy" as const, dateColumn: 0, narrationColumn: 1, debitColumn: 2, creditColumn: 3, balanceColumn: 4, referenceColumn: null };
 const csv = (rows: string[][]) => ["Date,Narration,Debit,Credit,Balance", ...rows.map((r) => r.map((c) => `"${c}"`).join(","))].join("\n");
-type Session = Awaited<ReturnType<typeof signInAs>>["session"];
 let counter = 0;
 const refusal = async (work: Promise<unknown>) => {
   const error = await work.then(() => null, (caught: unknown) => caught);

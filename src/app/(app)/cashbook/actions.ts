@@ -76,7 +76,7 @@ export async function closeDayAction(_previous: CashFormState, formData: FormDat
 
 export async function reopenDayAction(_previous: CashFormState, formData: FormData): Promise<CashFormState> {
   try {
-    await reopenDay(await requireSession(), text(formData, "businessDate"), { reason: text(formData, "reason") });
+    await reopenDay(await requireSession(), text(formData, "businessDate"), { reason: text(formData, "reason"), ownerPin: text(formData, "ownerPin") });
   } catch (error) {
     unstable_rethrow(error);
     return failure(error);

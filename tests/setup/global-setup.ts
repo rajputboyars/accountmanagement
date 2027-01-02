@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -14,9 +15,15 @@ declare module "vitest" {
 }
 
 /**
- * Starts a throwaway PostgreSQL 16 container (credentials random per run, never written to disk),
- * creates the same roles as db/docker/init/01-app-role.sh, and applies the real migrations to a
- * template database that each test file clones. The container is removed after the run.
+ * Starts a throwaway PostgreSQL container (credentials random per run, never written to disk) and
+ * builds the template database in the same order as a real release:
+ *   1. the schema owner (nexora_owner) applies the real migrations while NO nexora_app role exists;
+ *   2. the restricted nexora_app role is created (LOGIN only, no attributes);
+ *   3. the owner applies db/ops/app-grants.sql, the same file `npm run db:migrate` applies.
+ * There are NO default privileges and no test-only grants: a table or privilege the grants file does
+ * not give the app is denied here exactly as in production. Never add a broad grant to make a test
+ * pass; fix db/ops/app-grants.sql and tests/db/app-grants-inventory.ts instead.
+ * PG_IMAGE overrides the image (production runs PostgreSQL 18; the default stays 16 for speed).
  */
 export default async function setup(project: TestProject) {
   const ownerPassword = randomBytes(18).toString("hex");
@@ -24,7 +31,7 @@ export default async function setup(project: TestProject) {
 
   let container: StartedPostgreSqlContainer;
   try {
-    container = await new PostgreSqlContainer("postgres:16-alpine")
+    container = await new PostgreSqlContainer(process.env.PG_IMAGE ?? "postgres:16-alpine")
       .withDatabase("nexora_template")
       .withUsername("nexora_owner")
       .withPassword(ownerPassword)
@@ -39,11 +46,9 @@ export default async function setup(project: TestProject) {
   const port = container.getPort();
   const pool = new Pool({ connectionString: `postgres://nexora_owner:${ownerPassword}@${host}:${port}/nexora_template`, max: 1 });
   try {
-    await pool.query(`CREATE ROLE nexora_app LOGIN PASSWORD '${appPassword}'`);
-    await pool.query(`GRANT USAGE ON SCHEMA public TO nexora_app`);
-    await pool.query(`ALTER DEFAULT PRIVILEGES FOR ROLE nexora_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nexora_app`);
-    await pool.query(`ALTER DEFAULT PRIVILEGES FOR ROLE nexora_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO nexora_app`);
     await migrate(drizzle(pool), { migrationsFolder: "db/migrations" });
+    await pool.query(`CREATE ROLE nexora_app LOGIN PASSWORD '${appPassword}'`);
+    await pool.query(readFileSync("db/ops/app-grants.sql", "utf8"));
   } finally {
     await pool.end();
   }

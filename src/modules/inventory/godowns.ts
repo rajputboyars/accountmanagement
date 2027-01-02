@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -76,6 +77,7 @@ function duplicateName(error: unknown): never {
 
 export async function createGodown(session: SessionContext, input: unknown): Promise<{ id: string }> {
   await requirePermission(session, GODOWN_MANAGE);
+  assertNotDemo("Adding a godown");
   const name = nameSchema.parse((input as { name?: unknown })?.name);
   try {
     return await withTransaction(async (tx) => {
@@ -98,6 +100,7 @@ async function loadOwned(tx: Transaction, shopId: string, id: string) {
 
 export async function renameGodown(session: SessionContext, godownId: string, input: unknown): Promise<void> {
   await requirePermission(session, GODOWN_MANAGE);
+  assertNotDemo("Renaming a godown");
   const name = nameSchema.parse((input as { name?: unknown })?.name);
   try {
     await withTransaction(async (tx) => {
@@ -113,6 +116,7 @@ export async function renameGodown(session: SessionContext, godownId: string, in
 /** Turning a godown off keeps its history. The Main Store cannot be turned off, and a godown must be empty first. */
 export async function setGodownActive(session: SessionContext, godownId: string, active: boolean): Promise<void> {
   await requirePermission(session, GODOWN_MANAGE);
+  assertNotDemo("Switching a godown on or off");
   await withTransaction(async (tx) => {
     const row = await loadOwned(tx, session.shopId, godownId);
     if (row.isActive === active) return;

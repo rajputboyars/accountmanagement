@@ -6,6 +6,7 @@ import { logReminderAction, prepareReminderAction, recordReceiptAction, reverseR
 import { BankAccountSelect, type BankChoice } from "@/components/bank/bank-choice";
 import { Field, FormAlert, FormSelect, selectClass, SubmitButton } from "@/components/catalog/form-bits";
 import { useT } from "@/components/nexora/language-provider";
+import { OwnerPinField } from "@/components/nexora/owner-pin-field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from "@/shared/i18n/languages";
 import { Input } from "@/components/ui/input";
@@ -145,6 +146,7 @@ export function ReverseReceipt({ customerId, paymentId }: { customerId: string; 
       <Field label={t("customers.whyReverse")} error={state.error} className="flex-1">
         <Input name="reason" maxLength={200} className="h-11" />
       </Field>
+      <OwnerPinField />
       <SubmitButton variant="destructive">{t("common.reverse")}</SubmitButton>
       <Button type="button" variant="ghost" size="touch" onClick={() => setOpen(false)}>
         {t("common.keep")}

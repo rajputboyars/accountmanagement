@@ -58,6 +58,7 @@ export const cashMovements = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("cash_movements_bank_account_id_idx").on(t.bankAccountId),
     index("cash_movements_shop_business_date_idx").on(t.shopId, t.businessDate),
     check("cash_movements_kind_check", oneOf(t.kind, CASH_MOVEMENT_KINDS)),
     check("cash_movements_amount_check", sql`${t.amountPaise} > 0`),

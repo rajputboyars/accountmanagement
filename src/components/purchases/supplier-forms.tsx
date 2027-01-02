@@ -5,6 +5,7 @@ import { paySupplierAction, reversalAction, saveSupplierAction, type FormResult 
 import { BankAccountSelect, type BankChoice } from "@/components/bank/bank-choice";
 import { Field, FormAlert, selectClass, SubmitButton } from "@/components/catalog/form-bits";
 import { useT } from "@/components/nexora/language-provider";
+import { OwnerPinField } from "@/components/nexora/owner-pin-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -108,6 +109,7 @@ export function ReversalButton({ kind, targetId, label, confirmLabel, question, 
       <Field label={t("common.reason")} error={state.error}>
         <Input name="reason" maxLength={200} className="h-11" />
       </Field>
+      {kind === "receipt" || kind === "payment" ? <OwnerPinField /> : null}
       <div className="flex flex-wrap gap-2">
         <SubmitButton variant="destructive">{confirmLabel}</SubmitButton>
         <Button type="button" variant="ghost" size="touch" onClick={() => setOpen(false)}>

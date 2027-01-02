@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
+import { assertNotDemo } from "@/server/demo-guard";
 import { z } from "zod";
 import { v7 as uuidv7 } from "uuid";
 import { recordAudit } from "@/modules/audit";
@@ -144,6 +145,7 @@ function balanceToPaise(value: string): number | null {
 }
 
 export async function createBankAccount(session: SessionContext, input: unknown): Promise<{ id: string }> {
+  assertNotDemo("Adding a bank account");
   await requirePermission(session, BANK_MANAGE);
   const data = createSchema.parse(input);
   const statementPaise = balanceToPaise(data.statementBalance);
@@ -189,6 +191,7 @@ export async function createBankAccount(session: SessionContext, input: unknown)
 }
 
 export async function setBankAccountActive(session: SessionContext, id: string, active: boolean): Promise<void> {
+  assertNotDemo("Switching a bank account on or off");
   await requirePermission(session, BANK_MANAGE);
   await withTransaction(async (tx) => {
     const [row] = await tx.select().from(bankAccounts).where(and(eq(bankAccounts.shopId, session.shopId), eq(bankAccounts.id, id))).for("update").limit(1);

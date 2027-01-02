@@ -1,8 +1,10 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { runFirstTimeSetup } from "@/modules/settings";
+import { runFirstTimeSetup, SETUP_DONE_PATH } from "@/modules/settings";
 import { toActionError } from "@/server/action-result";
+import { clientIpFromRequest } from "@/server/client-ip";
 
 export type SetupState = {
   error?: string;
@@ -19,11 +21,14 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
     ownerName: field("ownerName"),
     ownerPhone: field("ownerPhone").replace(/\D/g, "").slice(-10),
   };
+  // The PIN is never echoed back and never logged; a mismatch stops before anything is created.
+  const ownerPin = String(formData.get("ownerPin") ?? "");
+  if (ownerPin !== String(formData.get("confirmPin") ?? "")) return { error: "The two PIN entries do not match.", values };
   try {
-    await runFirstTimeSetup({ ...values, setupToken: String(formData.get("setupToken") ?? "") });
+    await runFirstTimeSetup({ ...values, ownerPin, setupToken: String(formData.get("setupToken") ?? ""), ip: clientIpFromRequest(await headers()) ?? null });
   } catch (error) {
     unstable_rethrow(error);
     return { error: (await toActionError(error)).error, values };
   }
-  redirect("/login?setup=done");
+  redirect(SETUP_DONE_PATH);
 }

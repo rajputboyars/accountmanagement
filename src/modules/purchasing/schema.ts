@@ -46,6 +46,7 @@ export const purchaseOrderLines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("purchase_order_lines_product_id_idx").on(t.productId),
     index("purchase_order_lines_order_idx").on(t.purchaseOrderId),
     check("purchase_order_lines_qty_check", sql`${t.qtyOrdered} > 0`),
     check("purchase_order_lines_cost_check", sql`${t.costPaisePerUnit} > 0`),
@@ -107,6 +108,7 @@ export const goodsReceiptLines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("goods_receipt_lines_product_id_idx").on(t.productId),
     check("goods_receipt_lines_qty_check", sql`${t.qtyBase} > 0`),
     check("goods_receipt_lines_gst_rate_check", sql`${t.gstRateBp} in (0, 10, 25, 150, 300, 500, 1200, 1800, 2800, 4000)`), // STATUTORY_GST_RATES_BP
     index("goods_receipt_lines_receipt_idx").on(t.goodsReceiptId),
@@ -193,6 +195,7 @@ export const purchaseReturnLines = pgTable(
     gstPaise: paise("gst_paise").notNull().default(0),
   },
   (t) => [
+    index("purchase_return_lines_product_id_idx").on(t.productId),
     unique("purchase_return_lines_line_key").on(t.purchaseReturnId, t.receiptLineId),
     index("purchase_return_lines_receipt_line_idx").on(t.receiptLineId),
     check("purchase_return_lines_qty_check", sql`${t.qtyBase} > 0 and ${t.qty} > 0`),

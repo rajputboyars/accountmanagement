@@ -198,7 +198,7 @@ describe("expenses", () => {
 });
 
 describe("permissions and isolation", () => {
-  it("managers record cash and close the day; cashiers see the cashbook but may only record small expenses and count the drawer", async () => {
+  it("managers record cash but only the owner closes the day; cashiers see the cashbook but may only record small expenses and count the drawer", async () => {
     const { shop } = await freshShop();
     const { session: manager } = await signInAs(shop.users.manager);
     await expect(recordExpense(manager, { idempotencyKey: key(), businessDate: today, category: "tea", amount: "10", method: "cash" })).resolves.toHaveProperty("id");
@@ -207,8 +207,10 @@ describe("permissions and isolation", () => {
     await expect(getCashbook(cashier, today)).resolves.toMatchObject({ canClose: false, canRecord: false, canRecordExpense: true, showTotals: false });
     await expect(closeDay(cashier, { businessDate: today, counted: "4990", reasonKey: "other", reasonNote: "x" })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(recordCashMovement(cashier, { idempotencyKey: key(), businessDate: today, kind: "withdrawal", amount: "10" })).rejects.toBeInstanceOf(ForbiddenError);
-    // The manager closes the day.
-    await expect(closeDay(manager, { businessDate: today, counted: "4980", reasonKey: "change_short" })).resolves.toMatchObject({ differencePaise: -1000 });
+    // Closing the day is owner-only (spec); a manager is refused until the founder approves otherwise.
+    await expect(closeDay(manager, { businessDate: today, counted: "4980", reasonKey: "change_short" })).rejects.toBeInstanceOf(ForbiddenError);
+    const { session: owner } = await signInAs(shop.users.owner);
+    await expect(closeDay(owner, { businessDate: today, counted: "4980", reasonKey: "change_short" })).resolves.toMatchObject({ differencePaise: -1000 });
   });
 
   it("never mixes shops", async () => {

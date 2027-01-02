@@ -17,7 +17,7 @@ Status as of **28 Oct 2026**, commit `469d585` on `master`. "Verified" means che
 | Area | What was checked | How |
 | --- | --- | --- |
 | Deployment | Live demo runs `469d585`; health `ok`, database `ok`, migrations `current` | `GET /api/health` |
-| Migrations | Applied during production deploys only (never previews), stop the build if they fail, never print the connection string; all 20 migrations are additive or widen checks | `scripts/migrate-on-deploy.mjs`, migration files, schema test |
+| Migrations | Applied by the release workflow (`.github/workflows/release.yml`) before the Vercel deployment, which does not start if they fail; the owner connection is never in the app runtime; all migrations are additive or widen checks | `.github/workflows/release.yml`, `scripts/apply-app-grants.mjs`, `db/ops/app-grants.sql`, migration files, schema test |
 | Access without sign-in | Pages and CSV exports redirect to sign-in; cron job and WhatsApp webhook return 403 without the secret/signature | `curl` against the live site |
 | Security headers | HSTS, X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy; no "powered by" header | `curl -I` against the live site |
 | Authentication | Hashed session tokens, new token per sign-in, short sessions for counter staff, deactivated users and changed roles take effect at once; sign-in codes lock after wrong tries with resend limits; owner PIN is Argon2id and locks after 5 tries | automated tests (`tests/identity`) |

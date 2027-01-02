@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/server/env";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ConfigurationError } from "@/server/errors";
 import type { Language } from "@/shared/i18n/languages";
@@ -64,6 +65,8 @@ export function metaCloudProvider(config: { token: string; phoneNumberId: string
 export function getReminderProvider(env: NodeJS.ProcessEnv = process.env): ReminderProvider | null {
   const name = env.WHATSAPP_PROVIDER?.trim();
   if (!name || name === "none") return null;
+  // The public demo never sends real messages, whatever is configured (visitors can type any phone number).
+  if (isDemoMode(env)) return null;
   if (name === "meta") {
     const token = env.WHATSAPP_ACCESS_TOKEN?.trim();
     const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID?.trim();

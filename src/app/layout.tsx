@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { THEME_STORAGE_KEY } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({
@@ -23,14 +22,14 @@ export const viewport: Viewport = {
   ],
 };
 
-// Applies the saved theme before first paint so dark mode never flashes light. Light is the default.
-const themeScript = `try{if(localStorage.getItem("${THEME_STORAGE_KEY}")==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
-
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* Applies the saved theme before first paint (public/theme-init.js). A plain blocking script that loads a file: no inline
+            script and no framework script loader, whose per-request nonce caused a dev-only hydration warning (docs/csp-investigation.md). */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- must block rendering so dark mode applies before first paint */}
+        <script src="/theme-init.js" />
       </head>
       <body className="min-h-full">{children}</body>
     </html>

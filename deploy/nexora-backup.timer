@@ -1,0 +1,11 @@
+# Daily at 02:30 server time, plus a catch-up run at boot if the server was off at that time.
+[Unit]
+Description=Nexora daily backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

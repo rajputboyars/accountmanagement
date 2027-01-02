@@ -101,6 +101,7 @@ export const journalLines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("journal_lines_account_id_idx").on(t.accountId),
     index("journal_lines_journal_idx").on(t.journalId),
     index("journal_lines_account_idx").on(t.shopId, t.accountId),
     index("journal_lines_party_idx").on(t.partyType, t.partyId),

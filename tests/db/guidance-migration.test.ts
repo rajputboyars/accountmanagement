@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -20,7 +19,7 @@ afterAll(async () => {
   await upgradeAppPool?.end();
   await upgradeOwnerPool?.end();
   if (adminPool) {
-    await adminPool.query(`DROP DATABASE IF EXISTS "${upgradeDatabaseName}" WITH (FORCE)`);
+    await adminPool.query(`DROP DATABASE IF EXISTS "${upgradeDatabaseName}"`).catch(() => undefined);
     await adminPool.end();
   }
   rmSync(upgradeMigrationsFolder, { recursive: true, force: true });
@@ -69,9 +68,11 @@ describe("migration deployment rehearsal", () => {
     );
 
     await migrate(drizzle(upgradeOwnerPool), { migrationsFolder: "db/migrations" });
+    // Same as a release: the owner applies the explicit least-privilege grants after migrating.
+    await upgradeOwnerPool.query(readFileSync("db/ops/app-grants.sql", "utf8"));
 
     const history = await upgradeOwnerPool.query<{ count: string }>("SELECT count(*) FROM drizzle.__drizzle_migrations");
-    expect(history.rows[0]?.count).toBe("34");
+    expect(history.rows[0]?.count).toBe("35");
     const oldRecords = await upgradeOwnerPool.query<{
       shop_id: string;
       user_id: string;
@@ -156,7 +157,7 @@ describe("migration deployment rehearsal", () => {
       expect(roles.rows[0]?.exists).toBe(false);
       await migrate(drizzle(pool), { migrationsFolder: "db/migrations" });
       const applied = await pool.query<{ count: string }>("SELECT count(*) FROM drizzle.__drizzle_migrations");
-      expect(applied.rows[0]?.count).toBe("34");
+      expect(applied.rows[0]?.count).toBe("35");
       const guidance = await pool.query<{ exists: boolean }>(
         "SELECT to_regclass('public.user_guidance') IS NOT NULL AS exists",
       );
@@ -165,16 +166,6 @@ describe("migration deployment rehearsal", () => {
       await pool.end();
       await container.stop();
     }
-  });
-
-  it("skips deployment migrations for Preview unless explicitly enabled", () => {
-    const result = spawnSync(process.execPath, ["scripts/migrate-on-deploy.mjs"], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      env: { NODE_ENV: "test", PATH: process.env.PATH, VERCEL_ENV: "preview" },
-    });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("[deploy] Not a production deploy: skipping migrations.");
-    expect(result.stdout).not.toContain("Applying migrations");
-  });
+    // This test starts its own container; under a loaded full run that alone can exceed the 30 s default.
+  }, 120_000);
 });

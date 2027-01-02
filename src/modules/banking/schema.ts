@@ -60,6 +60,7 @@ export const bankStatementLines = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("bank_statement_lines_statement_id_idx").on(t.statementId),
     unique("bank_statement_lines_fingerprint_key").on(t.bankAccountId, t.fingerprint, t.occurrence),
     index("bank_statement_lines_account_date_idx").on(t.shopId, t.bankAccountId, t.txnDate),
     index("bank_statement_lines_status_idx").on(t.bankAccountId, t.status),
@@ -92,6 +93,9 @@ export const bankMatchGroups = pgTable(
     undoReason: text("undo_reason"),
   },
   (t) => [
+    index("bank_match_groups_payment_id_idx").on(t.paymentId),
+    index("bank_match_groups_journal_id_idx").on(t.journalId),
+    index("bank_match_groups_bank_account_id_idx").on(t.bankAccountId),
     index("bank_match_groups_account_idx").on(t.shopId, t.bankAccountId, t.status),
     check("bank_match_groups_kind_check", oneOf(t.kind, MATCH_KINDS)),
     check("bank_match_groups_status_check", oneOf(t.status, MATCH_STATUSES)),

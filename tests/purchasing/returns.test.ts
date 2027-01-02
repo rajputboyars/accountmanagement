@@ -5,7 +5,7 @@ import { accountBalances, activateBusinessAccounts, setInputGstPolicy } from "@/
 import { addProductUnit, createProduct } from "@/modules/catalog";
 import { createGodown, godownStock, listGodowns, transferStock } from "@/modules/inventory";
 import { partyBalance } from "@/modules/ledger";
-import { cancelGoodsReceipt, createPurchaseReturn, createSupplier, getGoodsReceipt, getPurchaseReturn, listPurchaseReturns, listReturnableLines } from "@/modules/purchasing";
+import { cancelGoodsReceipt, createPurchaseReturn, createSupplier, paySupplier, getGoodsReceipt, getPurchaseReturn, listPurchaseReturns, listReturnableLines } from "@/modules/purchasing";
 import { goodsReceiptLines, purchaseReturnLines } from "@/modules/purchasing/schema";
 import { payments } from "@/modules/payments/schema";
 import { ledgerEntries } from "@/modules/ledger/schema";
@@ -114,10 +114,16 @@ describe("returning goods from a receipt", () => {
     expect(await refusal(createPurchaseReturn(manager, base(s, { settlement: "refund", refundMethod: "upi", lines: [{ receiptLineId: s.pipeLine, quantity: "1" }] })))).toBeDefined();
     const credit = await createPurchaseReturn(manager, base(s, { lines: [{ receiptLineId: s.elbowLine, quantity: "1" }] }));
     expect(credit.number).toBeDefined();
+    // A supplier we still owe has nothing to refund: the return must reduce what we owe (money cannot come back for goods not yet paid for).
+    expect(await refusal(createPurchaseReturn(s.owner, base(s, { settlement: "refund", refundMethod: "upi", lines: [{ receiptLineId: s.pipeLine, quantity: "1" }] })))).toMatch(/Only ₹0 can come back as a refund: you still owe this supplier/);
+    expect(await db.owner.select().from(payments).where(eq(payments.partyId, s.supplier))).toHaveLength(0);
+    // Once the goods are paid for, the supplier can genuinely pay the money back.
+    const owed = -(await partyBalance(s.shop.shopId, "supplier", s.supplier));
+    await paySupplier(s.owner, { idempotencyKey: key(), supplierId: s.supplier, amount: (owed / 100).toFixed(2), method: "bank", reference: "NEFT-RET" });
     const cashBefore = (await balances(s.owner)).upi ?? 0;
     const refund = await createPurchaseReturn(s.owner, base(s, { settlement: "refund", refundMethod: "upi", lines: [{ receiptLineId: s.pipeLine, quantity: "1" }] }));
     // A payment row coming IN from the supplier, never an out-payment; the ledger and the UPI account both go up.
-    const [row] = await db.owner.select().from(payments).where(eq(payments.partyId, s.supplier));
+    const [row] = await db.owner.select().from(payments).where(sql`${payments.partyId} = ${s.supplier} and ${payments.direction} = 'in'`);
     expect(row).toMatchObject({ direction: "in", partyType: "supplier", method: "upi", amountPaise: refund.totalPaise, status: "recorded" });
     const entries = await db.owner.select().from(ledgerEntries).where(eq(ledgerEntries.sourceId, row!.id));
     expect(entries).toMatchObject([{ kind: "payment", creditPaise: refund.totalPaise }]);

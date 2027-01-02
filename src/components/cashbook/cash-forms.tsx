@@ -5,6 +5,7 @@ import { closeDayAction, reconcileCashAction, recordCashMovementAction, recordEx
 import { BankAccountSelect, type BankChoice } from "@/components/bank/bank-choice";
 import { Field, FormAlert, FormSelect, selectClass, SubmitButton } from "@/components/catalog/form-bits";
 import { useT } from "@/components/nexora/language-provider";
+import { OwnerPinField } from "@/components/nexora/owner-pin-field";
 import { Money } from "@/components/nexora/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -216,6 +217,7 @@ export function ReopenDayForm({ date }: { date: string }) {
       <Field label={t("cashbook.whyReopen")} error={state.error}>
         <Input name="reason" maxLength={200} className="h-11" />
       </Field>
+      <OwnerPinField />
       <div className="flex flex-wrap gap-2">
         <SubmitButton variant="outline">{t("cashbook.reopen")}</SubmitButton>
         <Button type="button" variant="ghost" size="touch" onClick={() => setOpen(false)}>

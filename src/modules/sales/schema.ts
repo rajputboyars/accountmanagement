@@ -164,6 +164,7 @@ export const creditNotes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("credit_notes_customer_id_idx").on(t.customerId),
     unique("credit_notes_shop_fy_number_key").on(t.shopId, t.fy, t.number),
     check("credit_notes_settlement_check", oneOf(t.settlement, CREDIT_NOTE_SETTLEMENTS)),
     index("credit_notes_invoice_idx").on(t.invoiceId),
@@ -246,7 +247,7 @@ export const salesOrderLines = pgTable(
     indicativeRatePaise: paise("indicative_rate_paise").notNull(),
     productName: text("product_name").notNull(),
   },
-  (t) => [unique("sales_order_lines_no_key").on(t.orderId, t.lineNo), check("sales_order_lines_qty_check", sql`${t.baseQty} > 0 and ${t.qty} > 0`)],
+  (t) => [index("sales_order_lines_product_id_idx").on(t.productId), unique("sales_order_lines_no_key").on(t.orderId, t.lineNo), check("sales_order_lines_qty_check", sql`${t.baseQty} > 0 and ${t.qty} > 0`)],
 );
 
 /** Goods that left the shop against an order. This is where physical stock is deducted, once. */
@@ -269,6 +270,7 @@ export const deliveryChallans = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("delivery_challans_customer_id_idx").on(t.customerId),
     unique("delivery_challans_shop_fy_number_key").on(t.shopId, t.fy, t.number),
     index("delivery_challans_order_idx").on(t.orderId),
     check("delivery_challans_status_check", oneOf(t.status, CHALLAN_STATUSES)),

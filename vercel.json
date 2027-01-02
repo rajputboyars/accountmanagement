@@ -2,5 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "regions": ["sin1"],
-  "buildCommand": "npm run build:deploy"
+  "buildCommand": "npm run build",
+  "git": {
+    "deploymentEnabled": {
+      "master": false
+    }
+  }
 }

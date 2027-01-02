@@ -1,3 +1,4 @@
+import { readBoundedText } from "@/server/bounded-body";
 import { applyWhatsAppStatuses, verifyWebhookSignature } from "@/modules/reporting";
 
 /**
@@ -17,8 +18,8 @@ export async function GET(request: Request) {
 type StatusPayload = { entry?: { changes?: { value?: { statuses?: { id?: string; status?: string; errors?: { title?: string; message?: string }[] }[] } }[] }[] };
 
 export async function POST(request: Request) {
-  const raw = await request.text();
-  if (raw.length > 1_000_000 || !verifyWebhookSignature(raw, request.headers.get("x-hub-signature-256"), process.env.WHATSAPP_APP_SECRET)) {
+  const raw = await readBoundedText(request, 1_000_000);
+  if (raw === null || !verifyWebhookSignature(raw, request.headers.get("x-hub-signature-256"), process.env.WHATSAPP_APP_SECRET)) {
     return new Response("Forbidden", { status: 403 });
   }
   let payload: StatusPayload;

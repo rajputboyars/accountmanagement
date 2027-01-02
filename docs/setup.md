@@ -1,5 +1,7 @@
 # Nexora developer setup
 
+> Installing for a client on their own server? Follow [client-deployment.md](client-deployment.md); this file is the developer and operations reference.
+
 How to run Nexora locally, sign in, and run the checks. For database details see [database.md](database.md); for decisions and phases see [implementation-handoff.md](implementation-handoff.md).
 
 ## Prerequisites
@@ -21,16 +23,16 @@ Fill in `.env`. Generate each secret with:
 npm run secret
 ```
 
-It prints a random 43-character value. Use separate values for `POSTGRES_PASSWORD`, `NEXORA_APP_PASSWORD`, `OTP_PEPPER` and `SETUP_TOKEN`, and put the two database passwords into `DATABASE_URL` and `DATABASE_MIGRATION_URL`.
+It prints a random 43-character value. Use separate values for `POSTGRES_PASSWORD`, `NEXORA_APP_PASSWORD`, `OTP_PEPPER` and `SETUP_TOKEN`, and put the two database passwords into `APP_DATABASE_URL` (the `nexora_app` password) and `DATABASE_MIGRATION_URL` (the `nexora_owner` password).
 
 | Variable | Required | Rules |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | `postgres://…`; the app connects as `nexora_app` |
-| `DATABASE_MIGRATION_URL` | For migrate/seed | Schema owner (`nexora_owner`); falls back to `DATABASE_URL` |
+| `APP_DATABASE_URL` | Yes | `postgres://…`; the only connection the app uses, as `nexora_app`. The app fails to start without it and rejects owner/admin/superuser role names. `DATABASE_URL` is ignored |
+| `DATABASE_MIGRATION_URL` | For migrate/grants/seed | Schema owner (`nexora_owner`). Used only by `db:migrate`, `db:grants`, `db:seed` and CI; no fallback to any other variable |
 | `DATABASE_POOL_MAX` | No | 1–50, default 10 |
 | `OTP_PEPPER` | Yes | At least 32 characters |
 | `SETUP_TOKEN` | Only for first-run setup | At least 32 characters; empty = `/setup` disabled |
-| `SMS_PROVIDER` | No | `console` (default, development only) or `msg91` (placeholder) |
+| `SMS_PROVIDER` | No | `console` (default, development only; refused in production), `msg91` (real SMS, needs `MSG91_AUTH_KEY` and `MSG91_TEMPLATE_ID`) or `demo` (public demo only, needs `DEMO_MODE=true`) |
 | `SESSION_COOKIE_NAME` | No | Lowercase letters and `_`, default `nx_session` |
 | `SEED_ALLOW` | Only for `db:seed` | Must be `true` to load the sample shop |
 | `POSTGRES_PASSWORD`, `NEXORA_APP_PASSWORD` | For `db:up` | Read by `docker-compose.yml` |
@@ -47,7 +49,7 @@ npm run db:up
 npm run db:migrate
 ```
 
-`db:up` starts PostgreSQL 16 in Docker, reachable only from this machine (127.0.0.1:5432), and creates the `nexora_owner` and `nexora_app` roles on first start.
+`db:up` starts PostgreSQL 16 in Docker, reachable only from this machine (127.0.0.1:5432), and creates the `nexora_owner` and `nexora_app` roles on first start. `db:migrate` applies the migrations as `nexora_owner`, then applies `db/ops/app-grants.sql`, which gives `nexora_app` exactly its per-table privileges (see `docs/database.md`). If you change the schema, add the new table to that file and to `tests/db/app-grants-inventory.ts`.
 
 ## 3. Create your shop (choose one)
 
@@ -112,15 +114,15 @@ docker compose down
 
 Removes the container but keeps the data volume.
 
-`docker compose down -v` also **deletes all local data** (the `nexora-db` volume). Use it only when you mean to start from scratch, then run `db:up` and `db:migrate` again. None of these commands affect any other database. Never point `DATABASE_URL` or `DATABASE_MIGRATION_URL` at production from a developer machine.
+`docker compose down -v` also **deletes all local data** (the `nexora-db` volume). Use it only when you mean to start from scratch, then run `db:up` and `db:migrate` again. None of these commands affect any other database. Never point `APP_DATABASE_URL` or `DATABASE_MIGRATION_URL` at production from a developer machine.
 
 ## 8. Production requirements (before any deployment)
 
 - `NODE_ENV=production`, served over HTTPS (the session cookie is `Secure` and named `__Host-nx_session`).
-- `DATABASE_URL` for a `nexora_app`-style role without DDL rights; migrations run separately as the owner role.
+- `APP_DATABASE_URL` for the `nexora_app` role without DDL rights; the app fails closed without it. Migrations, grants and the demo seed run separately as the owner role, from the release workflow (`docs/deployment.md`), never inside the hosting build.
 - A unique `OTP_PEPPER` of at least 32 random characters, kept in the host's secret store.
 - `SETUP_TOKEN` set only for the first setup, then removed.
-- A real SMS provider. **Not available yet:** `SMS_PROVIDER=msg91` is a placeholder that refuses to send. Production sign-in needs an Indian DLT-registered SMS integration implementing the `OtpSender` interface in `src/modules/identity/otp-provider.ts`, with its own credentials added then.
+- A real SMS provider: `SMS_PROVIDER=msg91` with `MSG91_AUTH_KEY` and a DLT-approved `MSG91_TEMPLATE_ID` (the sender is implemented in `src/modules/identity/otp-provider.ts`). **Delivery to a real phone with the client's own DLT template is not yet verified**; test it with the owner's number before go-live.
 - The security items in "Known limitations" below resolved.
 
 ## Known limitations (authentication milestone)
@@ -132,7 +134,7 @@ Removes the container but keeps the data volume.
 | One phone number in several shops | Sign-in stops with "belongs to more than one shop"; there is no shop picker | When multi-business support is added |
 | `/setup` after setup returns HTTP 200 | The page streams a "not found" screen, but the status code is 200 because of partial prerendering. The setup form is never served again, and setup is also refused on the server | Revisit with route-level handling |
 | Sidebar is not role-aware | Every role sees every menu item. Opening a restricted page shows "You don't have access", and the server refuses the data and actions | UI polish when the modules are built |
-| MSG91 is a placeholder | No working production SMS delivery | Before production |
+| MSG91 delivery not yet proven end to end | The sender is implemented, but real delivery with the client's DLT template has not been tested | Before go-live |
 
 ## Catalog (Phase 4A) decisions and limitations
 
@@ -351,7 +353,7 @@ Ties that the database already prevents (two active slabs or rules for the same 
 
 ## Deployment & pilot (Phase 17)
 
-- **Runbook:** `docs/deployment.md` covers Vercel (Mumbai) with managed PostgreSQL 16, environment variables, migrate-before-serve (`npm run build:deploy` → `scripts/migrate-on-deploy.mjs`, production only), health check, logging, backups, restore drill and rollback.
+- **Runbook:** `docs/deployment.md` covers Vercel (Mumbai) with managed PostgreSQL 16, environment variables, migrate-before-deploy (the GitHub Actions release workflow: verify → migrate and grants → deploy), health check, logging, backups, restore drill and rollback.
 - **Pilot:** `docs/pilot-checklist.md` covers onboarding, day-1 data verification, daily and weekly checks, the feedback log and exit criteria.
 - **Health:** `GET /api/health` returns 200 or 503 with database and migration state; no session needed.
 - **Errors:** `src/instrumentation.ts` writes one JSON line per server error, without customer data.

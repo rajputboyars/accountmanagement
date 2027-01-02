@@ -1,8 +1,12 @@
 "use server";
 
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { requestSignInCode, SignInError, signInWithCode, signOut, type SignInFailure } from "@/modules/identity";
+import { requestSignInCode, SignInError, signInWithCode, signOut, startDemoSession, type SignInFailure } from "@/modules/identity";
+import { isDemoMode } from "@/server/env";
 import { toActionError } from "@/server/action-result";
+import { clientIpFromRequest } from "@/server/client-ip";
 import { clearSessionCookie, homePathForRole, readSessionToken, setSessionCookie } from "@/server/auth";
 
 export type LoginState = {
@@ -15,9 +19,14 @@ export type LoginState = {
   reason?: SignInFailure | "rate_limited" | "validation" | "unavailable";
 };
 
+export type DemoState = { error?: string };
+
 const digits = (value: FormDataEntryValue | null) => String(value ?? "").replace(/\D/g, "");
 
 export async function loginAction(previous: LoginState, formData: FormData): Promise<LoginState> {
+  // The public demo has one way in (exploreDemoAction). Phone and code sign-in is off there: it would let a visitor pick which
+  // sample user to become, and no SMS is ever sent.
+  if (isDemoMode()) return { ...previous, error: "Sign-in by code is switched off in the demo. Use Explore the demo.", reason: "unavailable" };
   const intent = formData.get("intent");
   const phone = digits(formData.get("phone")).slice(-10) || previous.phone;
 
@@ -25,7 +34,10 @@ export async function loginAction(previous: LoginState, formData: FormData): Pro
 
   if (intent === "request") {
     try {
-      const { resendAfterSeconds, demoCode } = await requestSignInCode({ phone });
+      // Counted from the right of x-forwarded-for (a client can forge the left side); hashed before use. See src/server/client-ip.ts.
+      const requestHeaders = await headers();
+      const forwarded = clientIpFromRequest(requestHeaders);
+      const { resendAfterSeconds, demoCode } = await requestSignInCode({ phone, ip: forwarded }, { defer: (task) => after(task) });
       return {
         step: "code",
         phone,
@@ -65,6 +77,22 @@ export async function loginAction(previous: LoginState, formData: FormData): Pro
   }
 
   return previous;
+}
+
+/** Public demo only. Takes nothing from the browser: the server picks the one synthetic demo identity. */
+export async function exploreDemoAction(_previous: DemoState, _formData: FormData): Promise<DemoState> {
+  void _formData;
+  try {
+    const requestHeaders = await headers();
+    const forwarded = clientIpFromRequest(requestHeaders);
+    const result = await startDemoSession({ ip: forwarded });
+    await signOut(await readSessionToken());
+    await setSessionCookie(result.token, result.expiresAt);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: (await toActionError(error)).error };
+  }
+  redirect(homePathForRole("owner"));
 }
 
 export async function signOutAction(): Promise<void> {

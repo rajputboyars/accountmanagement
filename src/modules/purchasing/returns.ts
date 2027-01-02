@@ -6,7 +6,7 @@ import { recordAudit } from "@/modules/audit";
 import { loadProductNames, lockProductsForStock } from "@/modules/catalog";
 import { hasPermission, loadUserNames, requirePermission, type SessionContext } from "@/modules/identity";
 import { appendStockMovement, availableStock, godownList, lockStockRows, originalGodowns } from "@/modules/inventory";
-import { appendLedgerEntry, lockPartyBalance } from "@/modules/ledger";
+import { appendLedgerEntry, lockPartyBalance, partyBalance } from "@/modules/ledger";
 import { findSupplier } from "@/modules/parties";
 import { recordSupplierRefund } from "@/modules/payments";
 import { getCurrentShop, takeDocumentNumber } from "@/modules/settings";
@@ -15,6 +15,7 @@ import { lockDayForWrite } from "@/server/day-lock";
 import { getDb, withTransaction } from "@/server/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/server/errors";
 import { indiaDate } from "@/shared/financial-year";
+import { formatPaise } from "@/shared/money";
 import { formatQuantity, parseQuantity, toBaseQuantity, toDbQuantity, type Milli } from "@/shared/quantity";
 import { PURCHASES_EDIT, PURCHASES_VIEW, SUPPLIERS_PAY } from "./permissions";
 import { godowns as godownTable } from "../inventory/schema";
@@ -187,6 +188,15 @@ export async function createPurchaseReturn(session: SessionContext, input: unkno
       const returnId = randomUUID();
       let refundPaymentId: string | null = null;
       const route = data.settlement === "refund" ? await resolveBankRoute(tx, session.shopId, data.refundMethod as string, data.bankAccountId) : { bankAccountId: null, key: null };
+      if (data.settlement === "refund") {
+        // Money can only come back from a supplier who holds credit of ours once this debit note is posted: a supplier we still
+        // owe has nothing to refund, the return reduces what we owe instead. (Negative balance = we owe them.)
+        const owed = Math.max(0, -(await partyBalance(session.shopId, "supplier", supplier.id, tx)));
+        const refundable = Math.max(0, totalPaise - owed);
+        if (totalPaise > refundable) {
+          throw new ValidationError(`Only ${formatPaise(refundable)} can come back as a refund: you still owe this supplier ${formatPaise(owed)}. Choose credit so the return reduces what you owe.`, { fieldErrors: { settlement: `At most ${formatPaise(refundable)} can be refunded. Choose credit for the rest.` } });
+        }
+      }
       if (data.settlement === "refund") refundPaymentId = await recordSupplierRefund(tx, { shopId: session.shopId, fy, supplierId: supplier.id, method: data.refundMethod as "cash" | "upi" | "bank" | "cheque", amountPaise: totalPaise, businessDate: today, recordedBy: session.userId, bankAccountId: route.bankAccountId });
       await tx.insert(purchaseReturns).values({ id: returnId, shopId: session.shopId, fy, number, goodsReceiptId: receipt.id, supplierId: supplier.id, godownId, returnDate: today, reason: data.reason, settlement: data.settlement, refundMethod: data.settlement === "refund" ? (data.refundMethod as "cash" | "upi" | "bank" | "cheque") : null, refundPaymentId, taxablePaise, gstPaise, totalPaise, createdBy: session.userId });
       await tx.insert(purchaseReturnLines).values(

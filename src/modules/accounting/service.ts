@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit";
@@ -238,6 +239,7 @@ const startDateSchema = z.object({ coverageStartDate: z.string().refine(isRealDa
 
 /** Turn Business Accounts on. Books cover this date onward; nothing earlier is ever posted. Opening balances are entered next. */
 export async function activateBusinessAccounts(session: SessionContext, input: unknown): Promise<{ coverageStartDate: string }> {
+  assertNotDemo("Switching on Business Accounts");
   await requirePermission(session, ACCOUNTING_MANAGE);
   const data = startDateSchema.parse(input);
   // Up to tomorrow, so a shop that has already traded today can start cleanly from the next day.
@@ -257,6 +259,7 @@ export async function activateBusinessAccounts(session: SessionContext, input: u
 
 /** Where input GST is posted from now on. Earlier journals are not changed. "review" decides nothing; the other two are explicit choices for the shop's CA to confirm. */
 export async function setInputGstPolicy(session: SessionContext, policy: unknown): Promise<void> {
+  assertNotDemo("Changing the input GST policy");
   await requirePermission(session, ACCOUNTING_MANAGE);
   const value = z.enum(INPUT_GST_POLICIES).parse(policy);
   await withTransaction(async (tx) => {
@@ -290,6 +293,7 @@ const openingSchema = z.object({
 export type OpeningData = z.infer<typeof openingSchema>;
 
 export async function recordOpeningBalances(session: SessionContext, input: unknown): Promise<{ journalId: string | null; clearingBalancePaise: number }> {
+  assertNotDemo("Entering opening balances");
   await requirePermission(session, ACCOUNTING_MANAGE);
   const data = openingSchema.parse(input);
   return withTransaction((tx) => postOpeningWithin(tx, session, data));
@@ -342,6 +346,7 @@ export async function clearingBalance(db: Db, shopId: string): Promise<number> {
  * and the opening is marked verified. Until then reports say the opening balances are unverified.
  */
 export async function confirmOpeningBalances(session: SessionContext): Promise<{ movedToCapitalPaise: number }> {
+  assertNotDemo("Confirming opening balances");
   await requirePermission(session, ACCOUNTING_MANAGE);
   return withTransaction(async (tx) => {
     const settings = await loadAccountingSettings(tx, session.shopId);

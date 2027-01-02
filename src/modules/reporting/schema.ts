@@ -41,6 +41,7 @@ export const whatsappMessages = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    index("whatsapp_messages_customer_id_idx").on(t.customerId),
     check("whatsapp_messages_status_check", oneOf(t.status, WHATSAPP_STATUSES)),
     uniqueIndex("whatsapp_messages_shop_dedupe_key").on(t.shopId, t.dedupeKey),
     uniqueIndex("whatsapp_messages_provider_id_key").on(t.providerMessageId).where(sql`${t.providerMessageId} is not null`),

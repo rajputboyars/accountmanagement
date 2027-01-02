@@ -1,0 +1,23 @@
+# Pull-request verification: the same checks a release runs, before anything reaches master. It never sees a
+# secret, never deploys, and uses `pull_request` (not `pull_request_target`), so code from a fork cannot reach
+# repository secrets. Make "verify / Lint, types, schema and tests" a required check in the master ruleset
+# (docs/deployment.md, section 2). There is deliberately no path filter: a required check that is skipped for
+# a documentation-only change would block that change from merging.
+name: ci
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+    with:
+      audit: true

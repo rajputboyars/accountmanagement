@@ -29,11 +29,11 @@ export type SessionContext = {
 export async function createSession(
   tx: Transaction,
   user: { id: string; role: RoleName },
-  options: { deviceId?: string | null; now?: Date } = {},
+  options: { deviceId?: string | null; now?: Date; ttlSeconds?: number } = {},
 ): Promise<{ token: string; sessionId: string; expiresAt: Date }> {
   const now = options.now ?? new Date();
   const token = randomToken(32);
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS[user.role] * 1000);
+  const expiresAt = new Date(now.getTime() + (options.ttlSeconds ?? SESSION_TTL_SECONDS[user.role]) * 1000);
   const [row] = await tx
     .insert(sessions)
     .values({ userId: user.id, deviceId: options.deviceId ?? null, tokenHash: sha256Hex(token), expiresAt })

@@ -154,7 +154,7 @@ describe("returns by a cashier", () => {
 });
 
 describe("nothing broader is granted", () => {
-  it("a cashier still cannot cancel bills, change settings, move cash or close the day; a manager closes the day but not more", async () => {
+  it("a cashier still cannot cancel bills, change settings, move cash or close the day; a manager does not close the day either", async () => {
     const w = await setup();
     const cashier = await as(w.shop, "cashier");
     const sold = await sell(w, "1");
@@ -165,7 +165,7 @@ describe("nothing broader is granted", () => {
     for (const forbidden of ["settings.edit", "invoice.cancel", "billing.return", "cash.record", "day.close", "profit.view", "reports.view", "payments.reverse"]) expect(cashierPermissions.has(forbidden), forbidden).toBe(false);
     for (const wanted of ["billing.return.limited", "expense.small", "drawer.count", "cash.view"]) expect(cashierPermissions.has(wanted), wanted).toBe(true);
     const managerPermissions = await granted("manager");
-    expect(managerPermissions.has("day.close")).toBe(true);
+    expect(managerPermissions.has("day.close")).toBe(false);
     for (const forbidden of ["settings.edit", "invoice.cancel", "day.reopen", "cash.reconcile", "suppliers.pay"]) expect(managerPermissions.has(forbidden), forbidden).toBe(false);
   });
 });
@@ -212,7 +212,7 @@ describe("finding the bill to return against", () => {
 });
 
 describe("role defaults reach shops that already exist", () => {
-  it("the migration adds the new permissions and lets a manager close the day, without overwriting anything", async () => {
+  it("the migration adds the new permissions without overwriting anything and without letting a manager close the day", async () => {
     const w = await setup();
     const NEW = ["billing.return.limited", "cash.view", "expense.small", "drawer.count", "cash.reconcile"];
     // Make this shop look like one made before the feature: no rows for the new permissions, the old manager default.
@@ -223,7 +223,7 @@ describe("role defaults reach shops that already exist", () => {
 
     const migration = readFileSync(join(process.cwd(), "db", "migrations", "0033_daily_operations_reliability.sql"), "utf8");
     const data = migration.split("--> statement-breakpoint").map((part) => part.trim()).filter((part) => /INSERT INTO "role_permissions"|UPDATE "role_permissions"/.test(part));
-    expect(data).toHaveLength(2);
+    expect(data).toHaveLength(1);
     for (const statement of data) await db.owner.execute(sql.raw(statement));
 
     const rows = await db.owner.select().from(rolePermissions).where(eq(rolePermissions.shopId, w.shop.shopId));
@@ -234,7 +234,7 @@ describe("role defaults reach shops that already exist", () => {
     expect(allowed("cashier", "expense.small")).toBe(false); // the owner's choice stays
     expect(allowed("owner", "cash.reconcile")).toBe(true);
     expect(allowed("manager", "cash.reconcile")).toBe(false);
-    expect(allowed("manager", "day.close")).toBe(true);
+    expect(allowed("manager", "day.close")).toBe(false); // the migration never widens day close
     expect(allowed("cashier", "day.close")).toBe(false);
   });
 });

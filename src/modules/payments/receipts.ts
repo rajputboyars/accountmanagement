@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { bankAccountKeyOf, postPayment, resolveBankRoute } from "@/modules/accounting";
 import { recordAudit } from "@/modules/audit";
-import { requirePermission, type SessionContext } from "@/modules/identity";
+import { readOwnerPin, requireOwnerPinIfSet, requirePermission, type SessionContext } from "@/modules/identity";
 import { appendLedgerEntry, lockPartyBalance, partyBalance } from "@/modules/ledger";
 import { findCustomer } from "@/modules/parties";
 import { takeDocumentNumber } from "@/modules/settings";
@@ -97,6 +97,7 @@ export async function reverseCustomerReceipt(session: SessionContext, paymentId:
   await requirePermission(session, PAYMENTS_REVERSE);
   const { reason } = z.object({ reason: z.string().trim().min(3, "Write a short reason (at least 3 characters).").max(200) }).parse(input);
   if (!/^[0-9a-f-]{36}$/i.test(paymentId)) throw new NotFoundError("Receipt not found.");
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   await withTransaction(async (tx) => {
     const today = indiaDate();
     await lockDayForWrite(tx, session.shopId, today);

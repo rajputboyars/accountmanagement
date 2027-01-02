@@ -1,3 +1,4 @@
+import { assertNotDemo } from "@/server/demo-guard";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit";
@@ -130,6 +131,7 @@ export type BusinessSettings = Awaited<ReturnType<typeof getBusinessSettings>>;
 
 export async function updateBusinessProfile(session: SessionContext, input: unknown) {
   await requirePermission(session, SETTINGS_EDIT);
+  assertNotDemo("Changing business details");
   const data = profileSchema.parse(input);
   await withTransaction(async (tx) => {
     const shop = await lockShop(tx, session.shopId);
@@ -147,6 +149,7 @@ export async function updateBusinessProfile(session: SessionContext, input: unkn
 
 export async function updateGstSettings(session: SessionContext, input: unknown) {
   await requirePermission(session, SETTINGS_EDIT);
+  assertNotDemo("Changing GST settings");
   const data = gstSchema.parse(input);
   await withTransaction(async (tx) => {
     const shop = await lockShop(tx, session.shopId);
@@ -160,6 +163,7 @@ export async function updateGstSettings(session: SessionContext, input: unknown)
 
 export async function updateInvoiceSettings(session: SessionContext, input: unknown) {
   await requirePermission(session, SETTINGS_EDIT);
+  assertNotDemo("Changing invoice settings");
   const data = invoiceSchema.parse(input);
   await withTransaction(async (tx) => {
     const shop = await lockShop(tx, session.shopId);
@@ -215,6 +219,7 @@ const limitsSchema = z.object({
 /** The owner sets what a cashier may do alone: the biggest expense and the biggest return before the owner must approve. */
 export async function updateStaffLimits(session: SessionContext, input: unknown) {
   await requirePermission(session, SETTINGS_EDIT);
+  assertNotDemo("Changing staff limits");
   const data = limitsSchema.parse(input);
   const limits = { smallExpensePaise: data.smallExpense, returnLimitPaise: data.returnLimit };
   await withTransaction(async (tx) => {

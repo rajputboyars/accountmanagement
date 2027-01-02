@@ -34,7 +34,7 @@ export const DEFAULT_PERMISSIONS = {
   "expense.small": ["cashier"], // record an expense within the shop's small-expense limit
   "drawer.count": ["owner", "manager", "cashier"], // submit the counted cash for the day
   "cash.reconcile": ["owner"], // confirm the real cash when the books and the cashbook disagree
-  "day.close": ["owner", "manager"],
+  "day.close": ["owner"], // spec: owner only (docs/implementation-handoff.md §permissions). Managers stay denied until the founder approves otherwise.
   "day.reopen": ["owner"],
   "staff.manage": ["owner"],
   "settings.edit": ["owner"], // business profile, GST and invoice settings

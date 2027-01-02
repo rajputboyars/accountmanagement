@@ -1,0 +1,19 @@
+# systemd unit for the scheduled backup cycle (Compose install). Install with the timer next to it:
+#   sudo cp deploy/nexora-backup.service deploy/nexora-backup.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now nexora-backup.timer
+# Edit WorkingDirectory and the --env-file path for this server. A failed run shows up in `systemctl status` and `journalctl -u nexora-backup`.
+[Unit]
+Description=Nexora encrypted database backup cycle
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/nexora
+# Optional host settings: BACKUP_DIR (the host folder of the nexora-backups volume) and BACKUP_OFFSITE_DEST (folder or user@host:/folder).
+EnvironmentFile=-/opt/nexora/deploy/.env.ops
+ExecStart=/usr/bin/docker compose --env-file deploy/.env -f deploy/docker-compose.client.yml --profile ops run --rm -T backup
+# The container cannot reach an off-server destination; this host step copies the new backup there and only then marks the run `ok`.
+# Without BACKUP_OFFSITE_DEST the run stays `ok-local-only`, which scripts/ops-check.sh reports.
+# ($$ is systemd's escape for a literal dollar sign: without it systemd would try to substitute the variables itself.)
+ExecStartPost=/bin/bash -c 'if [ -n "$$BACKUP_OFFSITE_DEST" ]; then /opt/nexora/scripts/backup-offsite-sync.sh "$$BACKUP_DIR"; fi'

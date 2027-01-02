@@ -17,6 +17,7 @@ const input = (overrides: Partial<SetupInput> = {}): SetupInput => ({
   shopName: "Sharma Sanitary & Hardware",
   stateCode: "08",
   ownerName: "Rakesh Sharma",
+  ownerPin: "4829",
   ownerPhone: randomPhone(),
   ...overrides,
 });
@@ -55,7 +56,7 @@ describe("first-run setup", () => {
     const [shop] = await db.owner.select().from(shops);
     const owners = await db.owner.select().from(users).where(eq(users.shopId, shop!.id));
     expect(owners).toHaveLength(1);
-    expect(owners[0]).toMatchObject({ role: "owner", isActive: true, pinHash: null });
+    expect(owners[0]).toMatchObject({ role: "owner", isActive: true, pinHash: expect.stringMatching(/^\$argon2id\$/) });
 
     const permissionRows = await db.owner.select({ n: count() }).from(rolePermissions).where(eq(rolePermissions.shopId, shop!.id));
     expect(permissionRows[0]!.n).toBe(PERMISSIONS.length * ROLE_NAMES.length);

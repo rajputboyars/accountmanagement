@@ -4,8 +4,10 @@ import { recordAudit } from "@/modules/audit";
 import { getDb, withTransaction, type Transaction } from "@/server/db";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import type { RoleName } from "@/shared/permissions";
+import { assertNotDemo } from "@/server/demo-guard";
 import { requirePermission } from "./authorization";
 import { phoneSchema } from "./otp";
+import { readOwnerPin, requireOwnerPinIfSet } from "./pin";
 import { revokeAllSessionsForUser, type SessionContext } from "./sessions";
 import { users } from "./schema";
 
@@ -43,8 +45,10 @@ export async function getStaffMember(session: SessionContext, userId: string): P
 }
 
 export async function addStaffMember(session: SessionContext, input: unknown): Promise<StaffMember> {
+  assertNotDemo("Adding staff");
   await requirePermission(session, "staff.manage");
   const data = newStaffSchema.parse(input);
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   return withTransaction(async (tx) => {
     const [row] = await tx
       .insert(users)
@@ -63,9 +67,11 @@ export async function addStaffMember(session: SessionContext, input: unknown): P
 }
 
 /** Deactivating someone also signs them out everywhere. The owner cannot be deactivated. */
-export async function setStaffActive(session: SessionContext, userId: string, active: boolean): Promise<void> {
+export async function setStaffActive(session: SessionContext, userId: string, active: boolean, ownerPin?: string): Promise<void> {
+  assertNotDemo("Changing staff access");
   await requirePermission(session, "staff.manage");
   if (userId === session.userId) throw new ForbiddenError("You can't deactivate your own account.");
+  await requireOwnerPinIfSet(session, ownerPin);
   await withTransaction(async (tx: Transaction) => {
     const [row] = await tx
       .update(users)
@@ -88,10 +94,12 @@ const assignableRolesSchema = z.enum(["manager", "cashier", "inventory"], {
 });
 
 /** Owner only: updates a staff member's role and immediately signs them out so the change takes effect. */
-export async function updateStaffRole(session: SessionContext, userId: string, newRole: RoleName): Promise<StaffMember> {
+export async function updateStaffRole(session: SessionContext, userId: string, newRole: RoleName, ownerPin?: string): Promise<StaffMember> {
+  assertNotDemo("Changing a staff role");
   await requirePermission(session, "staff.manage");
   if (userId === session.userId) throw new ForbiddenError("You can't change your own role.");
   const validatedRole = assignableRolesSchema.parse(newRole);
+  await requireOwnerPinIfSet(session, ownerPin);
 
   return withTransaction(async (tx) => {
     const [existing] = await tx
@@ -125,6 +133,7 @@ export async function updateStaffRole(session: SessionContext, userId: string, n
 
 /** Owner only: revokes all active sessions for a staff member without deactivating their account. */
 export async function revokeStaffAccess(session: SessionContext, userId: string): Promise<{ revokedSessions: number }> {
+  assertNotDemo("Ending staff access");
   await requirePermission(session, "staff.manage");
   if (userId === session.userId) throw new ForbiddenError("You can't revoke your own access.");
 

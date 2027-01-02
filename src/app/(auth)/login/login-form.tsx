@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loginAction, type LoginState } from "./actions";
+import { DemoEntry } from "./demo-entry";
 
 const initialState: LoginState = { step: "phone", phone: "" };
 
@@ -34,6 +35,7 @@ function useSecondsUntil(timestamp?: number) {
 export function LoginForm({ showDevHint, demo, setupDone }: { showDevHint: boolean; demo: boolean; setupDone: boolean }) {
   const [state, formAction] = useActionState(loginAction, initialState);
   const resendIn = useSecondsUntil(state.resendAt);
+  if (demo) return <DemoEntry />;
   const needsNewCode = state.reason === "expired" || state.reason === "too_many_attempts" || state.reason === "no_active_code";
 
   return (

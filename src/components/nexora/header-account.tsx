@@ -4,6 +4,8 @@ import { signOutAction } from "@/app/(auth)/login/actions";
 import { countUnreadNotifications } from "@/modules/identity";
 import { getCurrentShop } from "@/modules/settings";
 import { getCurrentSession } from "@/server/auth";
+import { SessionExpiryGuard } from "@/components/nexora/session-expiry-guard";
+import { isDemoMode } from "@/server/env";
 import { getT } from "@/server/i18n";
 
 function initials(name: string) {
@@ -31,6 +33,7 @@ export async function HeaderAccount() {
   const roleLabel = t(`role.${session.role}`);
   return (
     <div className="flex items-center gap-2">
+      <SessionExpiryGuard expiresAt={session.expiresAt.getTime()} title={t("session.endedTitle")} body={t(isDemoMode() ? "session.endedBodyDemo" : "session.endedBody")} action={t("session.endedAction")} />
       <Link href="/notifications" className="relative grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={unread ? t("common.notificationsUnread", { count: unread }) : t("common.notifications")}>
         <Bell className="size-5" aria-hidden="true" />
         {unread ? (

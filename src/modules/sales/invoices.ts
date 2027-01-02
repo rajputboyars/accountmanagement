@@ -5,7 +5,7 @@ import { deriveChallanBill } from "./challan-billing";
 import { bankAccountKeyOf, postInvoiceCancelled, postInvoiceIssued, postPayment, resolveBankRoute } from "@/modules/accounting";
 import { recordAudit } from "@/modules/audit";
 import { loadProductNames, searchShopProducts } from "@/modules/catalog";
-import { ANY_TARGET, consumeApproval, consumeMatchingApproval, hasPermission, loadUserNames, requirePermission, verifyOwnerPin, type SessionContext } from "@/modules/identity";
+import { ANY_TARGET, consumeApproval, consumeMatchingApproval, hasPermission, loadUserNames, readOwnerPin, requireOwnerPinIfSet, requirePermission, verifyOwnerPin, type SessionContext } from "@/modules/identity";
 import { appendStockMovement, godownList, lockStockRows, originalGodowns, stockOnHand } from "@/modules/inventory";
 import { appendLedgerEntry, lockPartyBalance, partyBalance } from "@/modules/ledger";
 import { ensureWalkInCustomer, findCustomer, listActiveCustomers, loadCustomerNames } from "@/modules/parties";
@@ -115,7 +115,8 @@ export async function createInvoice(session: SessionContext, input: unknown): Pr
 
   return withTransaction(async (tx) => {
     const outcome = await withIdempotency<Omit<CreatedInvoice, "replayed">>(tx, { shopId: session.shopId, userId: session.userId, key: save.idempotencyKey }, requestBody, async () => {
-      await lockDayForWrite(tx, session.shopId, indiaDate());
+      const dayLocked = indiaDate();
+      await lockDayForWrite(tx, session.shopId, dayLocked);
       // Goods already delivered: their lines come from the challans (locked), and no stock rows are touched.
       const derived = parsedBill.challanLines?.length ? await deriveChallanBill(tx, session.shopId, parsedBill, { lock: true }) : null;
       const bill = derived?.bill ?? parsedBill;
@@ -138,7 +139,7 @@ export async function createInvoice(session: SessionContext, input: unknown): Pr
       }
 
       const customer = chosen ?? (await ensureWalkInCustomer(tx, session.shopId));
-      const businessDate = indiaDate();
+      const businessDate = dayLocked;
       const { fy, number } = await takeDocumentNumber(tx, session.shopId, "INV");
       const invoiceId = randomUUID();
       const totals = computed.totals;
@@ -263,9 +264,11 @@ export async function createInvoice(session: SessionContext, input: unknown): Pr
 export async function cancelInvoice(session: SessionContext, invoiceId: string, input: unknown): Promise<void> {
   await requirePermission(session, INVOICE_CANCEL);
   const { reason } = cancelInvoiceSchema.parse(input);
+  await requireOwnerPinIfSet(session, readOwnerPin(input));
   if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) throw new NotFoundError("Bill not found.");
   await withTransaction(async (tx) => {
-    await lockDayForWrite(tx, session.shopId, indiaDate());
+    const dayLocked = indiaDate();
+    await lockDayForWrite(tx, session.shopId, dayLocked);
     const [invoice] = await tx
       .select()
       .from(invoices)
@@ -274,7 +277,7 @@ export async function cancelInvoice(session: SessionContext, invoiceId: string, 
       .for("update");
     if (!invoice) throw new NotFoundError("Bill not found.");
     if (invoice.status === "cancelled") throw new ConflictError("ALREADY_CANCELLED", "This bill is already cancelled.");
-    const today = indiaDate();
+    const today = dayLocked;
     if (invoice.businessDate !== today) throw new ConflictError("NOT_SAME_DAY", "Only today's bills can be cancelled. For an older bill, issue a credit note (return the items).");
     const [returned] = await tx.select({ n: sql<number>`count(*)::int` }).from(creditNotes).where(eq(creditNotes.invoiceId, invoice.id));
     if ((returned?.n ?? 0) > 0) throw new ConflictError("HAS_CREDIT_NOTES", "Items on this bill were already returned with a credit note, so it can't be cancelled. Return the remaining items instead.");

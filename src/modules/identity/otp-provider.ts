@@ -1,5 +1,6 @@
-import { getAuthEnv } from "@/server/env";
+import { getAuthEnv, isDemoMode } from "@/server/env";
 import { ConfigurationError } from "@/server/errors";
+import { log } from "@/server/log";
 
 /**
  * Delivers sign-in codes. Implementations must never log the code in production.
@@ -54,7 +55,7 @@ export class Msg91OtpSender implements OtpSender {
     }
     const body = (await response.json().catch(() => null)) as { type?: string; message?: string } | null;
     if (!response.ok || body?.type === "error") {
-      console.error(`[otp] msg91 refused the code for ${maskPhone(phone)}: ${response.status}`);
+      log.error("otp_provider_refused", { provider: "msg91", phone, status: response.status });
       throw new ConfigurationError("The sign-in code couldn't be sent. Try again in a minute.");
     }
   }
@@ -69,6 +70,8 @@ export class DemoOtpSender implements OtpSender {
   readonly name = "demo";
 
   async send({ code }: { phone: string; code: string }): Promise<{ displayCode: string }> {
+    // Second lock behind the env check: a code is never handed back to the browser outside an explicit demo deployment.
+    if (!isDemoMode()) throw new ConfigurationError("The demo sign-in provider is only available when DEMO_MODE=true.");
     return { displayCode: code };
   }
 }

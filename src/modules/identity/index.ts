@@ -3,6 +3,7 @@ export { hasPermission, loadPermissions, requirePermission } from "./authorizati
 export { getUserLanguage, setUserLanguage } from "./language";
 export { confirmGuidedTaskSaved, finishedTips, finishTip, isGuidedTaskSaved, pauseGuidedTask, setGuidedTaskStep, skipGuidedTask, startGuidedTask, taskProgress, type TaskProgress, type TaskStatus } from "./guidance";
 export { bootstrapOwner, signOut } from "./bootstrap";
+export { DEMO_OWNER_PHONE, DEMO_SESSION_TTL_SECONDS, startDemoSession } from "./demo-access";
 export {
   OTP_MAX_ATTEMPTS,
   OTP_MAX_REQUESTS_PER_HOUR,
@@ -14,8 +15,10 @@ export {
   signInWithCode,
   type SignInFailure,
 } from "./otp";
+export { checkSetupToken, SETUP_IP_WINDOW_MINUTES, SETUP_MAX_WRONG_GLOBAL, SETUP_MAX_WRONG_PER_IP } from "./setup-limit";
 export { ConsoleOtpSender, getOtpSender, maskPhone, type OtpSender } from "./otp-provider";
-export { hashPin, isOwnerPinSet, PIN_LOCKOUT_SECONDS, PIN_MAX_FAILURES, setOwnerPin, validatePinStrength, verifyOwnerPin } from "./pin";
+export { hashPin, isOwnerPinSet, PIN_LOCKOUT_SECONDS, PIN_MAX_FAILURES, readOwnerPin, requireOwnerPinIfSet, setOwnerPin, validatePinStrength, verifyOwnerPin } from "./pin";
+export { listMySessions, revokeMySession, revokeOtherSessions, type ActiveSession } from "./session-admin";
 export { createSession, revokeAllSessionsForUser, SESSION_TTL_SECONDS, validateSessionToken, type SessionContext } from "./sessions";
 export { addStaffMember, getStaffMember, listStaff, loadUserNames, revokeStaffAccess, setStaffActive, updateStaffRole, type StaffMember } from "./staff";
 export {

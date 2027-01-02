@@ -115,7 +115,7 @@ describe("figures that disagree are confirmed by the owner, never corrected sile
     expect(book.health).toMatchObject({ needsReconciliation: true, openingSettingPaise: 500000, openingInBooksPaise: 5000000 });
     // Nothing changed by itself: the books still hold ₹50,000.
     expect((await books(w)).cash).toBe(5000000);
-    expect((await refusal(closeDay(manager, { businessDate: today, counted: "5000" }))).code).toBe("CASH_RECONCILIATION_REQUIRED");
+    expect((await refusal(closeDay(w.owner, { businessDate: today, counted: "5000" }))).code).toBe("CASH_RECONCILIATION_REQUIRED");
 
     // Only the owner confirms the cash.
     expect((await refusal(reconcileCash(manager, { idempotencyKey: key(), counted: "5000", reason: "Counted" }))).code).toBe("FORBIDDEN");
@@ -133,7 +133,7 @@ describe("figures that disagree are confirmed by the owner, never corrected sile
     // The same request again changes nothing; closing now works.
     const again = await reconcileCash(w.owner, { idempotencyKey: key(), counted: "5000", reason: "Counted again" });
     expect(again.differencePaise).toBe(0);
-    await closeDay(manager, { businessDate: today, counted: "5000" });
+    await closeDay(w.owner, { businessDate: today, counted: "5000" });
   });
 
   it("undoing a confirmation reverses its journal and leaves both records", async () => {

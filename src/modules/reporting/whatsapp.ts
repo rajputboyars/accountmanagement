@@ -186,3 +186,20 @@ export async function listWhatsAppMessages(session: SessionContext, customerId: 
   ]);
   return { rows, canSend };
 }
+
+/**
+ * Background-processing health for the operations check: how many reminder messages wait, how long the oldest has waited, how
+ * many are stuck mid-send or failed in the last day. Counts only; no phone number or message text. Not filtered by shop: V1 is one shop per
+ * installation (setup refuses a second), and the route that calls it is bearer-protected; add a shop filter if that ever changes.
+ */
+export async function outboxHealth(): Promise<{ queued: number; oldestQueuedMinutes: number; stuckSending: number; failedLastDay: number }> {
+  const result = await getDb().execute<{ queued: number; oldest: number; stuck: number; failed: number }>(sql`
+    select
+      count(*) filter (where status = 'queued')::int as queued,
+      coalesce(floor(extract(epoch from now() - min(created_at) filter (where status = 'queued')) / 60), 0)::int as oldest,
+      count(*) filter (where status = 'sending' and updated_at < now() - interval '10 minutes')::int as stuck,
+      count(*) filter (where status = 'failed' and updated_at > now() - interval '1 day')::int as failed
+    from whatsapp_messages`);
+  const row = result.rows[0];
+  return { queued: row?.queued ?? 0, oldestQueuedMinutes: row?.oldest ?? 0, stuckSending: row?.stuck ?? 0, failedLastDay: row?.failed ?? 0 };
+}

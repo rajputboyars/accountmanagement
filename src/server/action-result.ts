@@ -1,6 +1,7 @@
 import { ZodError } from "zod";
 import { isAppError } from "./errors";
 import { localizeServerMessage } from "./i18n";
+import { log } from "./log";
 
 export type ActionError = {
   ok: false;
@@ -32,6 +33,6 @@ export async function toActionError(error: unknown): Promise<ActionError> {
   if (isAppError(error)) {
     return { ok: false, error: await localizeServerMessage(error.message), code: error.code, details: await localizedDetails(error.details) };
   }
-  console.error("[action] unexpected error:", error instanceof Error ? error.name : typeof error);
+  log.error("action_unexpected_error", { name: error instanceof Error ? error.name : typeof error });
   return { ok: false, error: await localizeServerMessage("Something went wrong. Please try again."), code: "INTERNAL" };
 }

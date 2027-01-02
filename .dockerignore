@@ -1,0 +1,25 @@
+.git
+.github
+node_modules
+.next
+.env
+.env.*
+!.env.example
+# The build context is the repository root and the Dockerfile copies all of it: keep per-client secrets and state out of the
+# image at ANY depth (deploy/.env, deploy/backup-passphrase, ...). A bare ".env" only matches the context root.
+**/.env
+**/.env.*
+!**/.env.example
+**/.env.ops
+**/backup-passphrase
+**/.deploy-state
+**/.deploy-lock-*
+**/.previous-version
+deploy/backup-passphrase*
+coverage
+test-results
+tests
+docs
+.claude
+*.log
+tsconfig.tsbuildinfo
