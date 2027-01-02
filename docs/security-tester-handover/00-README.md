@@ -25,10 +25,10 @@ Read `../security-test-scope.md` sections 1, 2 and 5 first (architecture, threat
 3. Judge readiness of the report-only strict nonce CSP for enforcement (case 22). Enforcement is **not** part of the current release scope.
 4. Deliver the evidence list in `../security-test-scope.md` section 7 (items 1-9).
 
-## Founder decisions that bound the test (quoted from the register, not extended)
+## Founder decisions that bound the test (summarised from the register; the register is authoritative; nothing here adds an approval)
 
 - **D1 (approved by the founder 2026-12-27, first-client readiness phase only):** the current enforced allow-list CSP, which still permits inline scripts, is temporarily accepted; the strict nonce-based CSP stays report-only; independent security testing (D5) remains mandatory; this does not authorise production deployment.
-- **D2:** the owner sets an approval PIN on new installs (setup refuses without one); existing owners are not locked out.
+- **D2 (approved by the founder 2026-12-27, new installs only):** the owner sets an approval PIN on new installs (setup refuses without one); existing owners are not locked out.
 - Provider webhooks (payment) are out of the current product scope (PAY-006/O2); payment-correction permissions and audit rules are as documented.
 
 ## Independence statement (tester completes)

@@ -200,7 +200,7 @@ Basis: the readiness report's three milestones (section 1) and its 11-item final
 | Dimension | State | Basis |
 |---|---|---|
 | Code readiness | **Ready for human review, not ready to merge** | No Critical or High defect known; RI-02 done; RI-01 partial by D1; and the commit `e82956e` passed CI (run 52476591916, 2026-12-29); PR 5 is still an unreviewed, unmerged draft |
-| Test readiness | **Ready: local and CI evidence for `e82956e`** | Consolidated final verification of 2026-12-29 (section 7.2e): full suites PG16 and PG18 passed (151 files, 1,254 tests, 11 Windows-only skips that passed on Linux), lint, typecheck, schema, build, audit and syntax checks clean. GitHub CI has not run on the uncommitted tree; the 11 Linux-only tests have never run in CI |
+| Test readiness | **Ready: local and CI evidence for `f911389`** | Local, 2027-01-02 (section 12.1): one clean full run each on PG16 and PG18 (157 files, 1429 passed, 91 skipped), lint, typecheck, schema, audit, syntax and build clean. **GitHub CI (run 53208044954) validates `f911389` only.** The Phase 1 documentation commits after `f911389` (`ad477fc` and any correction commit) are docs-only and have **no CI run** until pushed. The older `e82956e` evidence (section 7.2e) is historical |
 | Infrastructure readiness | **Not ready** | No server, domain, certificate, off-server backup, alert receiver or uptime checker; host rehearsal not done (EP-02, EP-03, EP-08) |
 | Security readiness | **Not ready for production** | Internal evidence only; D5 open, D3 open, D1 CSP is a temporary acceptance, strict CSP stays report-only |
 | Business and legal readiness | **Not ready** | No accountant review (EP-05), refund caps undecided (D7), B1 to B10 unconfirmed (EP-14), 0033 unchecked (EP-04) |
@@ -219,7 +219,7 @@ Source: `docs/founder-decision-register.md` and `docs/founder-decision-briefs.md
 | D2 | Owner PIN mandatory at activation | **APPROVED (b) 2026-12-27**. New installs only; existing owners untouched and not locked out |
 | D3 | Accept documented risks R1 to R12 (and S-01 to S-14) | OPEN. Recommendation (not a decision): accept R3 to R8 and R10 to R12 with monitoring and handover; decide R9 explicitly |
 | D4 | Production release authorisation | OPEN. Per client and per release tag; never follows from merge, CI or any report |
-| D5 | Independent security test | OPEN. No paid service engaged. Tester handover pack prepared 2027-01-02 in `docs/security-tester-handover/` (scope, environment, rules, 37-case results sheet, findings template, retest and closure). **Preparation only: no assessment has been performed** |
+| D5 | Independent security test | OPEN. No paid service engaged. Tester handover pack prepared 2027-01-02 in `docs/security-tester-handover/` (scope, environment, rules, 37-case results sheet, findings template, retest and closure). **Preparation only: no assessment has been performed.** The register lists options (a) commission a tester, (b) proceed without one with written risk acceptance, (c) a limited-scope test; **none is approved**, and (b) and (c) do not meet the approved D1 condition that D5 stays mandatory (see `docs/founder-decision-register.md` "D5 options") |
 | D6 | Manager closing the day | Approved rule stands: **owner-only**. Any exception OPEN |
 | D7 | Refund caps | OPEN, needs the accountant first |
 | D8 | Production 0033 per-shop correction | BLOCKED, database-owner verification. Never a blanket change |
@@ -417,6 +417,32 @@ Alert receiver (local mock on 127.0.0.1:3099); MSG91 and WhatsApp (injected mock
 
 ---
 
+## 9. AI agent operating instructions
+
+1. Read this file first. Then read **only** the documents and code for the item you were assigned.
+2. Treat everything in section 3 as closed. Reuse the evidence in section 7; do not recreate it.
+3. Work in focused batches. Run targeted tests (`npx vitest run <path>`) for the code you touched; run the full suite once, at the end, after the freeze (section 8, step 5).
+4. Do not expand scope. Do not turn an external prerequisite into a code task. Do not invent tasks; if something looks wrong, record it as a candidate defect with evidence and ask.
+5. Do not scan or re-audit the repository. Do not read whole large files: grep for a heading, then read that range. Do not read `db/migrations/meta/*`, `.next/`, `package-lock.json`, `coverage/` or `test-results/` (blocked), and never read or print `.env*`.
+6. **Never open, inspect, stage, revert or modify `.claude/launch.json`.** Never stage `.claude/skills/ui-ux-pro-max/` or `.env*`. Stage specific files only.
+7. Do not stage, commit, push, merge, deploy, publish, change GitHub settings, touch a Production or Staging database, use real client data or real SMS, or use paid services without explicit approval from the user in chat. A background notification is not approval.
+8. Never use a mock, a test or a document as proof of an external prerequisite. Never claim "production-ready"; the readiness report's three milestones and the section 9 gate decide that, and D4 is the founder's.
+9. Do not regenerate this file. When something changes, edit only the affected row (status, evidence, date, commit or run id) and add a dated line to section 10.
+10. If a document conflicts with this file or another document, apply the authority order at the top, and record the conflict as UNKNOWN until resolved from a specific file.
+11. Migrations are forward-only. Money and stock rules in `CLAUDE.md` are non-negotiable.
+12. If Docker stops answering, report the exact error and stop. Do not restart Docker Desktop yourself.
+
+---
+
+## 10. Current repository checkpoint (2027-01-02)
+
+- **Branch:** `release/client-readiness-2026-12-25`, verified equal to `origin/release/client-readiness-2026-12-25` at `f9113890c82390aca492b496003ad4729b6d6ac3` before the Phase 1 closure documentation commit that follows it.
+- **PR #5:** OPEN, draft, base `master`, mergeable, unreviewed, unmerged. Comparison baseline: `origin/master` (`13114c3`). **At `f911389` (the pushed head): 45 commits and 250 files.** At the local documentation commit `ad477fc` (not pushed): 46 commits and 257 files against the same baseline; a later local correction commit adds one more commit. The earlier figure in EP-01 (33 commits, 224 files) was from the first report and is superseded. Note: the local `master` ref (`b145490`) differs from `origin/master`; it was not touched.
+- **GitHub CI:** success on `f911389` (run 53208044954), on `0ab0b61` and on `2ca7973` (run 53202870770). The docs-only commit `5e71109` failed once and was fixed by `0ab0b61` (see section 7.10 and the change log). CI success is not production approval.
+- **Working tree:** only `.claude/launch.json` is modified. It is user-owned, has never been opened, and stays out of every commit.
+- **History before 2027-01-02:** the 2026-12-29 checkpoint (closure commit `e82956e`, parent `ac465bc`) is preserved in Git history and the change log below.
+- **Restrictions in force:** no merge, deploy, publish, release, production migration, real client data or paid service. Pushing the working branch is allowed by the user for the closure work; nothing else.
+
 ## 11. Remaining-work register (2027-01-02; single list of everything still open)
 
 "Locally verified" = tests on this Windows/Docker machine with synthetic data. "CI" = GitHub Actions on a pushed commit. "Production approval" is a separate level and is never implied. Review finding IDs M-1..M-3 and L-1..L-6 belong to the PR 5 review; the L-2..L-9 in section 4.2 are older readiness-report IDs (same letters, different items).
@@ -442,32 +468,6 @@ Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): verified (locally 
 
 ---
 
-## 9. AI agent operating instructions
-
-1. Read this file first. Then read **only** the documents and code for the item you were assigned.
-2. Treat everything in section 3 as closed. Reuse the evidence in section 7; do not recreate it.
-3. Work in focused batches. Run targeted tests (`npx vitest run <path>`) for the code you touched; run the full suite once, at the end, after the freeze (section 8, step 5).
-4. Do not expand scope. Do not turn an external prerequisite into a code task. Do not invent tasks; if something looks wrong, record it as a candidate defect with evidence and ask.
-5. Do not scan or re-audit the repository. Do not read whole large files: grep for a heading, then read that range. Do not read `db/migrations/meta/*`, `.next/`, `package-lock.json`, `coverage/` or `test-results/` (blocked), and never read or print `.env*`.
-6. **Never open, inspect, stage, revert or modify `.claude/launch.json`.** Never stage `.claude/skills/ui-ux-pro-max/` or `.env*`. Stage specific files only.
-7. Do not stage, commit, push, merge, deploy, publish, change GitHub settings, touch a Production or Staging database, use real client data or real SMS, or use paid services without explicit approval from the user in chat. A background notification is not approval.
-8. Never use a mock, a test or a document as proof of an external prerequisite. Never claim "production-ready"; the readiness report's three milestones and the section 9 gate decide that, and D4 is the founder's.
-9. Do not regenerate this file. When something changes, edit only the affected row (status, evidence, date, commit or run id) and add a dated line to section 10.
-10. If a document conflicts with this file or another document, apply the authority order at the top, and record the conflict as UNKNOWN until resolved from a specific file.
-11. Migrations are forward-only. Money and stock rules in `CLAUDE.md` are non-negotiable.
-12. If Docker stops answering, report the exact error and stop. Do not restart Docker Desktop yourself.
-
----
-
-## 10. Current repository checkpoint (2027-01-02)
-
-- **Branch:** `release/client-readiness-2026-12-25`, verified equal to `origin/release/client-readiness-2026-12-25` at `f9113890c82390aca492b496003ad4729b6d6ac3` before the Phase 1 closure documentation commit that follows it.
-- **PR #5:** OPEN, draft, base `master`, mergeable, unreviewed, unmerged. 45 commits and 250 files against `origin/master` (`13114c3`). The earlier figure in EP-01 (33 commits, 224 files) was from the first report and is superseded. Note: the local `master` ref (`b145490`) differs from `origin/master`; it was not touched.
-- **GitHub CI:** success on `f911389` (run 53208044954), on `0ab0b61` and on `2ca7973` (run 53202870770). The docs-only commit `5e71109` failed once and was fixed by `0ab0b61` (see section 7.10 and the change log). CI success is not production approval.
-- **Working tree:** only `.claude/launch.json` is modified. It is user-owned, has never been opened, and stays out of every commit.
-- **History before 2027-01-02:** the 2026-12-29 checkpoint (closure commit `e82956e`, parent `ac465bc`) is preserved in Git history and the change log below.
-- **Restrictions in force:** no merge, deploy, publish, release, production migration, real client data or paid service. Pushing the working branch is allowed by the user for the closure work; nothing else.
-
 ## 12. Phase 1 closure (2027-01-02)
 
 ### 12.1 Verification evidence (commit `f911389`, Windows 10 host, Docker Desktop 29.10.2, synthetic data only)
@@ -482,7 +482,7 @@ Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): verified (locally 
 | GitHub CI on `f911389` (Ubuntu, run 53208044954) | success: full suite, lint, typecheck, db:check, CSP smoke, audit. Linux-specific and non-root permission tests run here |
 | Not re-run in this pass | The 10-check deployment smoke test and the Docker Desktop install/rollback rehearsal (evidence in 7.2d and the first-client runbook, older commits); Linux container permission checks (7.10, 7.11) |
 
-The skipped tests (91) are the existing conditional skips (root/Windows permission tests, Docker-dependent cases); none were added or disabled in this pass.
+The 91 skips are identical in the PG16 and PG18 runs and the totals (1429 passed + 91 skipped = 1520) match the Linux CI total (1519 passed + 1 skipped, run 53202870770, at `2ca7973`; the later `f911389` run was not re-counted here). The skip conditions in the tests are: POSIX file-mode, ownership, pipe and symbolic-link tests (`tests/unit/backup-ops-scripts.test.ts`, `backup-passphrase-validation.test.ts`, `client-preflight.test.ts`, `secret-file-permissions.test.ts`) skipped on Windows through `process.platform === "win32"` or a POSIX check; and the Docker Compose parser-agreement block in `tests/unit/env-file.test.ts`, skipped when `docker compose` is unavailable (`describe.skipIf(compose.status !== 0)`). **Not every one of the 91 was individually verified** (no per-test skip list was produced); the mapping rests on the skip conditions in the source and on the CI total. None were added or disabled in this pass.
 
 ### 12.2 Defects found in this pass
 None in code. Discrepancy found and corrected: EP-01 showed PR #5 as 33 commits and 224 files; actual 45 and 250 (commit count reconciled: it was a stale figure from the first report, not an inconsistency in the branch).
@@ -502,6 +502,7 @@ Authoritative rows: section 6 (D1 to D12) and section 11 (R-01 to R-12, EP-01 to
 - **Phase 3 (first client):** accountant sign-off (D7, 0033/D8), client infrastructure, alert receiver, handover checklist ticked by named people, D4 authorisation per client and release tag; strict-CSP enforcement revisited after the tester's case 22 result.
 
 ### Change log of this guide
+- 2027-01-02 (documentation corrections after the read-only audit of `ad477fc`): section 5.3 now references `f911389` and section 12.1; section 10 states the PR counts per commit; section 12.1 skip description corrected; D5 options recorded; sections reordered so 11 follows 10 (content moved, not changed). Docs only.
 - 2027-01-02 (Phase 1 closure): verified baseline (HEAD `f911389` = origin, PR #5 draft, CI green); one clean full run each on PG16 and PG18 (1429 passed, 91 skipped); lint, typecheck, db check, audit, syntax, build clean; security tester handover pack and `docs/RUNBOOK_INDEX.md` added; EP-01 counts corrected (45 commits, 250 files); section 10 rewritten; section 12 added. No code changed.
 - 2027-01-02 (CI, second finding): run on docs-only commit `5e71109` failed once in `restore-recovery` (reset refused with "1 other connection(s) appeared": a client from an earlier psql call of the same script was still shutting down on the server). Product-side race in my own reset check, fixed in `0ab0b61` (the in-transaction count retries for up to 2 s with a fresh statistics snapshot, no sleep function; a real second connection still refuses). No deterministic regression test exists for this millisecond race; the existing "connected session refuses" test still covers the refusal. CI run 53207246736 on `0ab0b61`: success. Commits pushed: `cc012e9`, `84df4ef`, `8921624`, `006ca1b`, `35dfdf1`, `2ca7973`, `5e71109`, `0ab0b61`. PR 5 remains a draft, unreviewed, unmerged.
 - 2027-01-02 (CI): commits `cc012e9`, `84df4ef`, `8921624`, `006ca1b`, `35dfdf1`, `2ca7973` pushed to the PR 5 branch (no force). The first CI run failed and found one product defect and one test-harness defect, both fixed (section 7.11); run 53202870770 on `2ca7973` succeeded. PR 5 is still a draft, unmerged and unreviewed; not production approval.

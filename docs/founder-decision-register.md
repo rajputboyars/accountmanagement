@@ -59,3 +59,9 @@
 - A decision is recorded only by the founder, in their own words and with a date. Engineering does not fill in the Decision column.
 - A decision here never changes an approved business rule (D12) without it being written as a new, dated decision.
 - No decision here authorises a merge, a deployment, a purchase or access to any database.
+
+## D5 options (recorded 2027-01-02; D5 stays OPEN)
+
+The decision table offers three options for D5: **(a)** commission an independent tester before the first client; **(b)** ship the first client without one, with the risk accepted in writing; **(c)** run a limited-scope independent test (sign-in, session, shop isolation, upload/import, webhooks). The table's recommendation (not a decision) is (c) at minimum before real money data is entered.
+
+**None of the options is approved.** D1 (approved 2026-12-27) states that independent security testing (D5) remains mandatory for the first-client readiness phase. Options (b) and (c) do not satisfy that condition as approved, and must not be treated as approved alternatives. Only an explicit, dated founder decision recorded here that changes the D1 condition or decides D5 can alter this. A limited-scope test (c), if chosen, would also have to state what it leaves untested, because the 37-case scope in `docs/security-test-scope.md` is the full set. No paid service is engaged.
