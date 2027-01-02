@@ -152,12 +152,12 @@ None of these may be marked complete from mocks, tests or documents. Status as r
 
 | ID | Prerequisite | Status | Needs |
 |---|---|---|---|
-| EP-01 | Human review of PR 5 (draft, base `master`, mergeable, not merged; 33 commits and 224 files against `origin/master` as of the report) | **OPEN** | A human reviewer; D9 stays 0 required approvals |
+| EP-01 | Human review of PR 5 (draft, base `master`, mergeable, not merged; 45 commits and 250 files against `origin/master` at `f911389` (`gh pr view 5`, `git diff --stat origin/master...HEAD`, 2027-01-02; the earlier "33 commits and 224 files" was the count at the time of the first report and is stale)) | **OPEN** | A human reviewer; D9 stays 0 required approvals |
 | EP-02 | Real Linux host rehearsal on the client's staging server: `host-preflight.sh`, clean install, public HTTPS certificate, systemd timer and `ExecStartPost` run, reboot persistence, upgrade between two tagged releases, rollback, graceful stop, low-disk alert (`docs/linux-host-rehearsal-plan.md`, all 11 result rows OPEN) | **BLOCKED** (D11, no server) | A server; two tagged releases |
 | EP-03 | Backup custody: off-server destination verified over real ssh, passphrase held offline in two places, restore drill on a second machine in front of the client | **OPEN / BLOCKED** | Client infrastructure |
 | EP-04 | Database owner's read-only 0033 check on Production and Staging; D8 per-shop decision afterwards (`docs/migration-0033-owner-request.md`, "PREPARED, NOT SENT, NOT RUN") | **BLOCKED** | The database owner, under their own access |
 | EP-05 | Accountant review and signature of `docs/accountant-signoff.md`; D7 decision; Business Accounts stays off unless approved | **OPEN** | An external accountant |
-| EP-06 | Independent security test per `docs/security-test-scope.md` (37 cases), findings closed or accepted in writing, or an explicit written waiver tied to D3 | **OPEN** (D5, no paid service engaged) | Founder funding decision; a qualified tester |
+| EP-06 | Independent security test per `docs/security-test-scope.md` (37 cases), findings closed or accepted in writing, or an explicit written waiver tied to D3 | **OPEN** (D5, no paid service engaged) | Founder funding decision; a qualified tester. Handover pack ready: `docs/security-tester-handover/` |
 | EP-07 | Client MSG91 account, DLT entity, sender and approved template; one real sign-in delivery to the owner's own number | **BLOCKED** | The client |
 | EP-08 | Alert receiver (`ALERT_WEBHOOK_URL`) and an external uptime checker, each triggered once on purpose; a named person who reads alerts | **BLOCKED** | The client; no paid service approved |
 | EP-09 | Migration 0034 on a copy of the client's real database with the same snapshot comparison (only if existing data is migrated) | **BLOCKED** | A client database copy |
@@ -219,7 +219,7 @@ Source: `docs/founder-decision-register.md` and `docs/founder-decision-briefs.md
 | D2 | Owner PIN mandatory at activation | **APPROVED (b) 2026-12-27**. New installs only; existing owners untouched and not locked out |
 | D3 | Accept documented risks R1 to R12 (and S-01 to S-14) | OPEN. Recommendation (not a decision): accept R3 to R8 and R10 to R12 with monitoring and handover; decide R9 explicitly |
 | D4 | Production release authorisation | OPEN. Per client and per release tag; never follows from merge, CI or any report |
-| D5 | Independent security test | OPEN. No paid service engaged |
+| D5 | Independent security test | OPEN. No paid service engaged. Tester handover pack prepared 2027-01-02 in `docs/security-tester-handover/` (scope, environment, rules, 37-case results sheet, findings template, retest and closure). **Preparation only: no assessment has been performed** |
 | D6 | Manager closing the day | Approved rule stands: **owner-only**. Any exception OPEN |
 | D7 | Refund caps | OPEN, needs the accountant first |
 | D8 | Production 0033 per-shop correction | BLOCKED, database-owner verification. Never a blanket change |
@@ -459,20 +459,50 @@ Counts (34 rows counted individually: 12 R-rows, 14 EP, 8 D): verified (locally 
 
 ---
 
-## 10. Current repository checkpoint (2026-12-29)
+## 10. Current repository checkpoint (2027-01-02)
 
-- **Branch:** `release/client-readiness-2026-12-25`
-- **Closure commit:** `e82956e45e362cd48c40b9983ee7b98ccfd606e6` (28 files, pushed to origin 2026-12-29, CI success). One further local commit, which only records the CI result in this guide, follows it and is **not pushed** until approved. Parent `ac465bc9b124d3aa995ef3696460f33757c0e119`. PR 5 is an open, unmerged draft; the local `master` ref is stale, compare with `origin/master`.
-- **Staged (before the closure commit, as originally written below):** nothing. The file lists below describe the tree **before** `e82956e` and are now committed, except `.claude/launch.json`, which remains modified, user-owned and excluded.
-- **Modified, intended (8):** `docs/FINAL_CLIENT_READINESS_REPORT.md`, `docs/client-deployment.md`, `docs/deployment.md`, `docs/founder-decision-register.md`, `docs/linux-host-rehearsal-plan.md`, `docs/migration-0033-day-close-verification.md`, `scripts/deploy.sh` (one message), `scripts/ops-check.sh` (one message and keeping a 503 body).
-- **Untracked, intended (10 before this guide):** `docs/accountant-signoff.md`, `docs/csp-investigation.md`, `docs/first-client-installation-runbook.md`, `docs/founder-decision-briefs.md`, `docs/integration-readiness.md`, `docs/migration-0033-owner-request.md`, `docs/monitoring-readiness.md`, `docs/security-test-scope.md`, `tests/db/backup-restore-business-data.test.ts`, `tests/db/migration-0034-business-data.test.ts`. **Plus this file**, `docs/PROJECT_CLOSURE_GUIDE.md`, once created.
-- **Excluded, user-owned:** `.claude/launch.json` shows as modified. It has not been opened and must stay out of every commit.
-- **Changed by the 2026-12-29 RI-01/RI-02 batch (all uncommitted):** modified `src/app/layout.tsx`, `src/server/csp.ts`, `scripts/client-preflight.mjs`, `scripts/smoke-test.mjs`, `tests/unit/csp.test.ts`, `tests/unit/client-preflight.test.ts`, `tests/unit/deploy-config.test.ts`; new `scripts/csp-html-check.mjs`, `tests/unit/csp-html-check.test.ts`. So the earlier statement "no `src` change in the uncommitted set" no longer holds, and the readiness report's "No application source changed" line (its section 4) is now out of date. No migration, schema or database was touched. `.next/` was rebuilt locally (git-ignored).
-- **Known CI checkpoint:** run 52476591916, **success on `e82956e`** (pushed 2026-12-29, the closure commit; job "verify / Lint, types, schema and tests", 3m8s; 151 files, 1,265 tests passed, 0 skipped). Previous: run 52257386945, success on `ac465bc`. CI proves lint, types, schema and tests on Ubuntu only; it is not a host rehearsal and not an approval.
-- **Line endings:** Git warns that LF will become CRLF in six modified docs. `docs/FINAL_CLIENT_READINESS_REPORT.md` shows 232 changed lines, which may include line-ending churn (not checked).
-- **Restrictions in force:** no staging, committing, pushing, merging, deploying or publishing without the user's explicit approval. No migrations run and no environment changed. `docs/backup-recovery.md` was not updated (a past attempt was blocked by the safety check); its drill evidence lives in the runbook section 3 and in `docs/monitoring-readiness.md`.
+- **Branch:** `release/client-readiness-2026-12-25`, verified equal to `origin/release/client-readiness-2026-12-25` at `f9113890c82390aca492b496003ad4729b6d6ac3` before the Phase 1 closure documentation commit that follows it.
+- **PR #5:** OPEN, draft, base `master`, mergeable, unreviewed, unmerged. 45 commits and 250 files against `origin/master` (`13114c3`). The earlier figure in EP-01 (33 commits, 224 files) was from the first report and is superseded. Note: the local `master` ref (`b145490`) differs from `origin/master`; it was not touched.
+- **GitHub CI:** success on `f911389` (run 53208044954), on `0ab0b61` and on `2ca7973` (run 53202870770). The docs-only commit `5e71109` failed once and was fixed by `0ab0b61` (see section 7.10 and the change log). CI success is not production approval.
+- **Working tree:** only `.claude/launch.json` is modified. It is user-owned, has never been opened, and stays out of every commit.
+- **History before 2027-01-02:** the 2026-12-29 checkpoint (closure commit `e82956e`, parent `ac465bc`) is preserved in Git history and the change log below.
+- **Restrictions in force:** no merge, deploy, publish, release, production migration, real client data or paid service. Pushing the working branch is allowed by the user for the closure work; nothing else.
+
+## 12. Phase 1 closure (2027-01-02)
+
+### 12.1 Verification evidence (commit `f911389`, Windows 10 host, Docker Desktop 29.10.2, synthetic data only)
+| Check | Result |
+|---|---|
+| Full suite, PostgreSQL 16 (`postgres:16-alpine`), one clean run | 157 files passed; **1429 passed, 91 skipped** (1520); no failures |
+| Full suite, PostgreSQL 18 (`PG_IMAGE=postgres:18-alpine`), one clean run, nothing else running | 157 files passed; **1429 passed, 91 skipped** (1520); no failures. The earlier PG18 run with 12 timeouts (overlapping load) is superseded; no timeout or assertion was changed |
+| `npm run lint`, `npm run typecheck`, `drizzle-kit check` | clean |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| `bash -n` on every `scripts/*.sh` and `scripts/lib/*.sh` | clean |
+| `npm run build` (production build) | succeeded |
+| GitHub CI on `f911389` (Ubuntu, run 53208044954) | success: full suite, lint, typecheck, db:check, CSP smoke, audit. Linux-specific and non-root permission tests run here |
+| Not re-run in this pass | The 10-check deployment smoke test and the Docker Desktop install/rollback rehearsal (evidence in 7.2d and the first-client runbook, older commits); Linux container permission checks (7.10, 7.11) |
+
+The skipped tests (91) are the existing conditional skips (root/Windows permission tests, Docker-dependent cases); none were added or disabled in this pass.
+
+### 12.2 Defects found in this pass
+None in code. Discrepancy found and corrected: EP-01 showed PR #5 as 33 commits and 224 files; actual 45 and 250 (commit count reconciled: it was a stale figure from the first report, not an inconsistency in the branch).
+
+### 12.3 Deliverables added
+- `docs/security-tester-handover/` (six files; the 37 cases are copied verbatim from `docs/security-test-scope.md` section 4 into a results sheet). D1 wording in the pack was checked against `docs/founder-decision-register.md` (approved 2026-12-27, first-client readiness phase only) and quotes it without extension. **Handover prepared; assessment NOT performed; D5 OPEN.**
+- `docs/RUNBOOK_INDEX.md`: one table mapping each operational topic (install, secrets, database, health, upgrade/rollback, backup, restore, monitoring, incident, handover, security test) to its runbook and to what is actually tested versus what still needs a real host or external party. No runbook text was otherwise changed; the existing runbooks already cover these topics.
+
+### 12.4 Decisions and external dependencies (status unchanged by this pass; no approval invented)
+Authoritative rows: section 6 (D1 to D12) and section 11 (R-01 to R-12, EP-01 to EP-14, each with blocker). Summary of what gates first-client production: D3, D4, D5, D11 (founder); EP-01/D9 (human reviewer); EP-02 (real Linux host); EP-03 (backup custody and off-server copy); EP-06 (independent test, or written waiver tied to D3); EP-04/D8 and D7/EP-05 (accountant, 0033, refunds); EP-08 (alerts receiver); EP-14 (business/legal confirmations).
+
+### 12.5 Phase 1 exit assessment
+**Locally achievable engineering work: complete and verified** (tests, static checks, build, audit, CI). **Phase 1 as a whole is NOT COMPLETE for client production readiness**, because its exit criteria include items no local action can satisfy: human review of PR #5, a real-host rehearsal, off-server backup custody, the independent security test (or waiver), and the open founder decisions. Not claimed: production readiness, independent security assurance, real-host rehearsal, human review.
+
+### 12.6 Next phases
+- **Phase 2 (external verification):** a) independent tester engaged from the handover pack (D5) or a written waiver decision; b) real Linux host rehearsal of `docs/linux-host-rehearsal-plan.md` (needs D11 and two tagged releases); c) off-server backup destination and a restore drill on a second machine; d) human review of PR #5. **Recommended first task:** decide D5 (tester vs waiver) because its lead time is longest and it gates D4.
+- **Phase 3 (first client):** accountant sign-off (D7, 0033/D8), client infrastructure, alert receiver, handover checklist ticked by named people, D4 authorisation per client and release tag; strict-CSP enforcement revisited after the tester's case 22 result.
 
 ### Change log of this guide
+- 2027-01-02 (Phase 1 closure): verified baseline (HEAD `f911389` = origin, PR #5 draft, CI green); one clean full run each on PG16 and PG18 (1429 passed, 91 skipped); lint, typecheck, db check, audit, syntax, build clean; security tester handover pack and `docs/RUNBOOK_INDEX.md` added; EP-01 counts corrected (45 commits, 250 files); section 10 rewritten; section 12 added. No code changed.
 - 2027-01-02 (CI, second finding): run on docs-only commit `5e71109` failed once in `restore-recovery` (reset refused with "1 other connection(s) appeared": a client from an earlier psql call of the same script was still shutting down on the server). Product-side race in my own reset check, fixed in `0ab0b61` (the in-transaction count retries for up to 2 s with a fresh statistics snapshot, no sleep function; a real second connection still refuses). No deterministic regression test exists for this millisecond race; the existing "connected session refuses" test still covers the refusal. CI run 53207246736 on `0ab0b61`: success. Commits pushed: `cc012e9`, `84df4ef`, `8921624`, `006ca1b`, `35dfdf1`, `2ca7973`, `5e71109`, `0ab0b61`. PR 5 remains a draft, unreviewed, unmerged.
 - 2027-01-02 (CI): commits `cc012e9`, `84df4ef`, `8921624`, `006ca1b`, `35dfdf1`, `2ca7973` pushed to the PR 5 branch (no force). The first CI run failed and found one product defect and one test-harness defect, both fixed (section 7.11); run 53202870770 on `2ca7973` succeeded. PR 5 is still a draft, unmerged and unreviewed; not production approval.
 - 2027-01-02 (completion batch): L-6 and the informational review items done (section 7.11), remaining-work register added (section 11), final local runs recorded (PG16 clean; PG18 full run had load timeouts, isolated reruns passed, single-run PG18 pass NOT VERIFIED locally). Not production approval.
